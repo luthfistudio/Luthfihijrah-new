@@ -1,0 +1,618 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
+import {
+  Bell,
+  BookOpen,
+  CalendarDays,
+  Compass,
+  GraduationCap,
+  HeartHandshake,
+  ShieldCheck,
+  Sparkles,
+  User,
+} from 'lucide-react';
+import { AuthModal } from './components/AuthModal';
+import { HadithDoaPanel } from './components/HadithDoaPanel';
+import { HijriCalendarPanel } from './components/HijriCalendarPanel';
+import { MengajiPanel } from './components/MengajiPanel';
+import { OwnerPanel } from './components/OwnerPanel';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { PraktekIbadahPanel } from './components/PraktekIbadahPanel';
+import { PrayerSchedulePanel } from './components/PrayerSchedulePanel';
+import { QiblaCompassPanel } from './components/QiblaCompassPanel';
+import { QuranReaderPanel } from './components/QuranReaderPanel';
+import { ReminderSettingsPanel } from './components/ReminderSettingsPanel';
+import { SplashLoader } from './components/SplashLoader';
+import { TasbihPanel } from './components/TasbihPanel';
+import { useAuth } from './contexts/AuthContext';
+import { ADZAN_TRACKS, CITIES, type CityOption } from './data/cities';
+import {
+  stopAdzanSequence,
+  triggerFullAdzanSequence,
+  type AdzanPhase,
+} from './lib/audioEngine';
+import { getHijriDate } from './lib/hijriCalendar';
+import {
+  ensureNativeNotificationPermission,
+  syncNativeAdzanSchedule,
+} from './lib/nativeAdzanScheduler';
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  dispatchIslamicNotification,
+  requestBrowserNotificationPermission,
+  type ReminderSettings,
+} from './lib/notifications';
+
+type MainSection =
+  | 'sholat'
+  | 'praktek'
+  | 'tasbih'
+  | 'quran'
+  | 'pustaka'
+  | 'kalender'
+  | 'kiblat'
+  | 'mengaji'
+  | 'pengingat'
+  | 'owner';
+
+const CITY_STORAGE_KEY = 'luthfi_hijrah_city';
+const TRACK_STORAGE_KEY = 'luthfi_hijrah_adzan_track';
+const BEDUK_STORAGE_KEY = 'luthfi_hijrah_beduk_enabled';
+const AUTO_ADZAN_KEY = 'luthfi_hijrah_auto_adzan';
+const REMINDER_STORAGE_KEY = 'luthfi_hijrah_reminders';
+
+function formatHHMM(date: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone,
+    }).format(date);
+  } catch {
+    return date.toTimeString().slice(0, 5);
+  }
+}
+
+export default function App() {
+  const { user, isOwner } = useAuth();
+  const [showSplash, setShowSplash] = useState(true);
+  const [section, setSection] = useState<MainSection>('sholat');
+  const [pustakaMode, setPustakaMode] = useState<'hadith' | 'doa'>('hadith');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [selectedCity, setSelectedCity] = useState<CityOption>(() => {
+    try {
+      const saved = localStorage.getItem(CITY_STORAGE_KEY);
+      if (saved) return JSON.parse(saved) as CityOption;
+    } catch {
+      // ignore
+    }
+    return CITIES[0];
+  });
+
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState('');
+
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(
+    () => localStorage.getItem(TRACK_STORAGE_KEY) || ADZAN_TRACKS[0].id,
+  );
+  const [bedukEnabled, setBedukEnabled] = useState<boolean>(
+    () => localStorage.getItem(BEDUK_STORAGE_KEY) !== 'false',
+  );
+  const [autoAdzanEnabled, setAutoAdzanEnabled] = useState<boolean>(
+    () => localStorage.getItem(AUTO_ADZAN_KEY) !== 'false',
+  );
+  const [adzanPhase, setAdzanPhase] = useState<AdzanPhase>('idle');
+
+  const [reminders, setReminders] = useState<ReminderSettings>(() => {
+    try {
+      const saved = localStorage.getItem(REMINDER_STORAGE_KEY);
+      if (saved) return { ...DEFAULT_REMINDER_SETTINGS, ...(JSON.parse(saved) as Partial<ReminderSettings>) };
+    } catch {
+      // ignore
+    }
+    return DEFAULT_REMINDER_SETTINGS;
+  });
+
+  const [adzanNotifNote, setAdzanNotifNote] = useState('');
+  const firedEventsRef = useRef<Set<string>>(new Set());
+  const handleSplashComplete = useCallback(() => setShowSplash(false), []);
+
+  // Tick every second for live countdown
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Sync native Android/iOS background Adzan & prayer alarms when packaged with Capacitor
+  useEffect(() => {
+    void syncNativeAdzanSchedule(selectedCity, reminders, autoAdzanEnabled);
+  }, [autoAdzanEnabled, reminders, selectedCity]);
+
+  // Guard owner-only route
+  useEffect(() => {
+    if (section === 'owner' && !isOwner) {
+      setSection('sholat');
+    }
+  }, [isOwner, section]);
+
+  const handleSelectCity = (city: CityOption) => {
+    setSelectedCity(city);
+    setGpsError('');
+    localStorage.setItem(CITY_STORAGE_KEY, JSON.stringify(city));
+  };
+
+  const handleDetectGps = useCallback(() => {
+    if (!('geolocation' in navigator)) {
+      setGpsError('Browser tidak mendukung GPS. Pilih kota secara manual.');
+      return;
+    }
+    setGpsLoading(true);
+    setGpsError('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        let nearest = CITIES[0];
+        let bestDist = Infinity;
+        for (const c of CITIES) {
+          const d = Math.hypot(c.lat - latitude, c.lng - longitude);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = c;
+          }
+        }
+        const gpsCity: CityOption = {
+          id: 'gps-current',
+          name: `Lokasi GPS (${nearest.name})`,
+          province: nearest.province,
+          lat: latitude,
+          lng: longitude,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || nearest.timeZone,
+        };
+        setSelectedCity(gpsCity);
+        localStorage.setItem(CITY_STORAGE_KEY, JSON.stringify(gpsCity));
+        setGpsLoading(false);
+      },
+      () => {
+        setGpsError('Izin lokasi GPS ditolak atau tidak tersedia. Pilih kota dari daftar.');
+        setGpsLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }, []);
+
+  const handleSelectTrack = (id: string) => {
+    setSelectedTrackId(id);
+    localStorage.setItem(TRACK_STORAGE_KEY, id);
+  };
+
+  const handleToggleBeduk = (val: boolean) => {
+    setBedukEnabled(val);
+    localStorage.setItem(BEDUK_STORAGE_KEY, String(val));
+  };
+
+  const handleToggleAutoAdzan = (val: boolean) => {
+    setAutoAdzanEnabled(val);
+    localStorage.setItem(AUTO_ADZAN_KEY, String(val));
+  };
+
+  const handleUpdateReminders = (next: ReminderSettings) => {
+    setReminders(next);
+    localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(next));
+  };
+
+  const activeTrack = ADZAN_TRACKS.find((t) => t.id === selectedTrackId) || ADZAN_TRACKS[0];
+
+  const handlePlayAdzanTrack = (url: string) => {
+    void triggerFullAdzanSequence(url, {
+      withBeduk: bedukEnabled,
+      onPhaseChange: setAdzanPhase,
+    });
+  };
+
+  const handleToggleAdzanNotif = async (active: boolean) => {
+    const nextReminders: ReminderSettings = {
+      ...reminders,
+      adzanAlert: active,
+    };
+    setReminders(nextReminders);
+    localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(nextReminders));
+
+    setAutoAdzanEnabled(active);
+    localStorage.setItem(AUTO_ADZAN_KEY, String(active));
+
+    if (active) {
+      await ensureNativeNotificationPermission();
+      const perm = await requestBrowserNotificationPermission();
+      if (perm === 'granted') {
+        setAdzanNotifNote('Notifikasi Adzan aktif (termasuk beduk & suara pengantar saat masuk waktu sholat).');
+      } else if (perm === 'denied') {
+        setAdzanNotifNote('Adzan otomatis aktif, namun izin notifikasi browser diblokir di pengaturan situs.');
+      } else {
+        setAdzanNotifNote('Alarm Adzan otomatis aktif selama aplikasi terbuka.');
+      }
+    } else {
+      setAdzanNotifNote('Notifikasi & alarm Adzan otomatis dinonaktifkan.');
+    }
+  };
+
+  const handleStopAudio = () => {
+    stopAdzanSequence();
+    setAdzanPhase('idle');
+  };
+
+  // Automatic scheduler for Adzan + Daily Reminders
+  useEffect(() => {
+    const todayKey = now.toISOString().slice(0, 10);
+    const currentHHMM = formatHHMM(now, selectedCity.timeZone);
+    const coords = new Coordinates(selectedCity.lat, selectedCity.lng);
+    const params = CalculationMethod.Singapore();
+    params.madhab = Madhab.Shafi;
+    const times = new PrayerTimes(coords, now, params);
+
+    const prayerEvents = [
+      { key: 'Subuh', hhmm: formatHHMM(times.fajr, selectedCity.timeZone) },
+      { key: 'Dzuhur', hhmm: formatHHMM(times.dhuhr, selectedCity.timeZone) },
+      { key: 'Ashar', hhmm: formatHHMM(times.asr, selectedCity.timeZone) },
+      { key: 'Maghrib', hhmm: formatHHMM(times.maghrib, selectedCity.timeZone) },
+      { key: 'Isya', hhmm: formatHHMM(times.isha, selectedCity.timeZone) },
+    ];
+
+    for (const p of prayerEvents) {
+      const eventId = `${todayKey}-adzan-${p.key}`;
+      if (p.hhmm === currentHHMM && !firedEventsRef.current.has(eventId)) {
+        firedEventsRef.current.add(eventId);
+        if (reminders.adzanAlert) {
+          void dispatchIslamicNotification(
+            `Waktu Sholat ${p.key} — ${selectedCity.name}`,
+            'Kita akan mendengarkan suara adzan dari Luthfi Hijrah.',
+            eventId,
+          );
+        }
+        if (autoAdzanEnabled) {
+          void triggerFullAdzanSequence(activeTrack.url, {
+            withBeduk: bedukEnabled,
+            onPhaseChange: setAdzanPhase,
+          });
+        }
+      }
+    }
+
+    const dailyChecks: Array<{
+      enabled: boolean;
+      hhmm: string;
+      id: string;
+      title: string;
+      body: string;
+    }> = [
+      {
+        enabled: reminders.quranSubuh,
+        hhmm: reminders.quranSubuhTime,
+        id: 'quran-subuh',
+        title: "Tilawah Al-Qur'an Ba'da Subuh",
+        body: "Mari luangkan waktu membaca Al-Qur'an setelah Subuh.",
+      },
+      {
+        enabled: reminders.quranMaghrib,
+        hhmm: reminders.quranMaghribTime,
+        id: 'quran-maghrib',
+        title: "Tilawah Al-Qur'an Ba'da Maghrib",
+        body: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib.",
+      },
+      {
+        enabled: reminders.mengajiHarian,
+        hhmm: reminders.mengajiHarianTime,
+        id: 'mengaji-harian',
+        title: 'Mengaji Harian — Luthfi Hijrah',
+        body: 'Waktunya berlatih huruf Hijaiyah, Iqra, dan hukum Tajwid.',
+      },
+      {
+        enabled: reminders.doaPagi,
+        hhmm: reminders.doaPagiTime,
+        id: 'doa-pagi',
+        title: 'Dzikir & Doa Pagi',
+        body: 'Awali pagi Anda dengan dzikir dan doa perlindungan.',
+      },
+      {
+        enabled: reminders.doaSore,
+        hhmm: reminders.doaSoreTime,
+        id: 'doa-sore',
+        title: 'Dzikir & Doa Sore',
+        body: 'Jangan lewatkan dzikir dan doa petang hari ini.',
+      },
+    ];
+
+    for (const item of dailyChecks) {
+      const eventId = `${todayKey}-${item.id}`;
+      if (item.enabled && item.hhmm === currentHHMM && !firedEventsRef.current.has(eventId)) {
+        firedEventsRef.current.add(eventId);
+        void dispatchIslamicNotification(item.title, item.body, eventId);
+      }
+    }
+  }, [activeTrack.url, autoAdzanEnabled, bedukEnabled, now, reminders, selectedCity]);
+
+  const navItems: Array<{ id: MainSection; label: string }> = [
+    { id: 'sholat', label: 'Beranda' },
+    { id: 'praktek', label: 'Praktek' },
+    { id: 'tasbih', label: 'Tasbih' },
+    { id: 'quran', label: "Al-Qur'an" },
+    { id: 'pustaka', label: 'Hadits & Doa' },
+  ];
+
+  const headerHijri = getHijriDate(now);
+
+  return (
+    <div className="min-h-screen bg-[#F7F8F6] text-[#10211B] pb-20 md:pb-12">
+      {showSplash && <SplashLoader onComplete={handleSplashComplete} durationSeconds={10} />}
+
+      {/* Strict 3-Zone Top Bar Contract */}
+      <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6">
+          {/* Zone 1: Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => setSection('sholat')}
+            className="font-display text-xl sm:text-2xl font-bold tracking-wide text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Luthfi Hijrah
+          </button>
+
+          {/* Zone 2: 5 concise single-line nav links */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-emerald-900/75">
+            {navItems.map((item) => {
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSection(item.id)}
+                  className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'border-amber-600 text-emerald-950 font-semibold'
+                      : 'border-transparent hover:text-emerald-950'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: 1 Primary Action (Auth / Profile) */}
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#044E3B] px-4 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <User className="h-3.5 w-3.5" />
+              <span className="max-w-[130px] truncate">
+                {user ? user.displayName : 'Masuk / Daftar'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Secondary Workspace Bar (Hijri Date, Quick Tools, Reminders, PWA Install, and Owner-Only Panel Button) */}
+      <div className="border-b border-emerald-900/10 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-900/75">
+            <span>{selectedCity.name}</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">
+              {formatHHMM(now, selectedCity.timeZone)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-medium text-emerald-950">{headerHijri.formatted}</span>
+            {user && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Masuk via {user.loginMethod === 'google' ? 'Google/Gmail' : 'WhatsApp'}
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSection('kalender')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                section === 'kalender'
+                  ? 'bg-emerald-900 text-amber-200'
+                  : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50'
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span>Kalender Hijriyah</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('kiblat')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                section === 'kiblat'
+                  ? 'bg-emerald-900 text-amber-200'
+                  : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50'
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span>Arah Kiblat</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('mengaji')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                section === 'mengaji'
+                  ? 'bg-emerald-900 text-amber-200'
+                  : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50'
+              }`}
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              <span>Mengaji</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('pengingat')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                section === 'pengingat'
+                  ? 'bg-emerald-900 text-amber-200'
+                  : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50'
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span>Pengingat Notifikasi</span>
+            </button>
+
+            <PWAInstallButton />
+
+            {/* Strictly hidden for anyone except verified ahmadlthfi10@gmail.com */}
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setSection('owner')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  section === 'owner'
+                    ? 'bg-amber-500 text-emerald-950'
+                    : 'border border-amber-500/50 bg-amber-50 text-emerald-950 hover:bg-amber-100'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Panel Owner</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Container */}
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        {section === 'sholat' && (
+          <PrayerSchedulePanel
+            selectedCity={selectedCity}
+            onSelectCity={handleSelectCity}
+            onDetectGps={handleDetectGps}
+            gpsLoading={gpsLoading}
+            gpsError={gpsError}
+            now={now}
+            selectedTrackId={selectedTrackId}
+            onSelectTrack={handleSelectTrack}
+            bedukEnabled={bedukEnabled}
+            onToggleBeduk={handleToggleBeduk}
+            autoAdzanEnabled={autoAdzanEnabled}
+            onToggleAutoAdzan={handleToggleAutoAdzan}
+            adzanNotifActive={reminders.adzanAlert || autoAdzanEnabled}
+            adzanNotifNote={adzanNotifNote}
+            onToggleAdzanNotif={(active) => void handleToggleAdzanNotif(active)}
+            adzanPhase={adzanPhase}
+            onPlayAdzanTrack={handlePlayAdzanTrack}
+            onStopAudio={handleStopAudio}
+            onOpenCalendar={() => setSection('kalender')}
+          />
+        )}
+
+        {section === 'praktek' && <PraktekIbadahPanel />}
+
+        {section === 'tasbih' && <TasbihPanel />}
+
+        {section === 'kalender' && <HijriCalendarPanel now={now} />}
+
+        {section === 'kiblat' && (
+          <QiblaCompassPanel
+            selectedCity={selectedCity}
+            onDetectGps={handleDetectGps}
+            gpsLoading={gpsLoading}
+          />
+        )}
+
+        {section === 'quran' && <QuranReaderPanel />}
+
+        {section === 'mengaji' && <MengajiPanel />}
+
+        {section === 'pustaka' && (
+          <div className="space-y-6">
+            <div className="inline-flex rounded-xl bg-emerald-950/5 p-1">
+              <button
+                type="button"
+                onClick={() => setPustakaMode('hadith')}
+                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  pustakaMode === 'hadith'
+                    ? 'bg-[#044E3B] text-amber-100 shadow-sm'
+                    : 'text-emerald-900/75 hover:text-emerald-950'
+                }`}
+              >
+                1.220+ Riwayat Hadist
+              </button>
+              <button
+                type="button"
+                onClick={() => setPustakaMode('doa')}
+                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  pustakaMode === 'doa'
+                    ? 'bg-[#044E3B] text-amber-100 shadow-sm'
+                    : 'text-emerald-900/75 hover:text-emerald-950'
+                }`}
+              >
+                1.022 Doa Lengkap
+              </button>
+            </div>
+
+            <HadithDoaPanel mode={pustakaMode} />
+          </div>
+        )}
+
+        {section === 'pengingat' && (
+          <ReminderSettingsPanel settings={reminders} onChange={handleUpdateReminders} />
+        )}
+
+        {section === 'owner' && isOwner && <OwnerPanel />}
+      </main>
+
+      {/* Quiet Editorial Footer */}
+      <footer className="mx-auto max-w-6xl border-t border-emerald-900/10 px-4 py-6 sm:px-6 text-xs text-emerald-900/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <p>© {new Date().getFullYear()} Luthfi Hijrah · Aplikasi Ibadah &amp; Al-Qur&apos;an PWA</p>
+        <p>Desain Islami Modern Emerald &amp; Emas</p>
+      </footer>
+
+      {/* Mobile Fixed Bottom Thumb-Zone Navigation */}
+      <nav
+        aria-label="Navigasi utama ponsel"
+        className="fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-emerald-900/10 bg-white/95 backdrop-blur-md md:hidden"
+      >
+        {(
+          [
+            { id: 'sholat', label: 'Beranda', icon: Sparkles },
+            { id: 'praktek', label: 'Praktek', icon: GraduationCap },
+            { id: 'tasbih', label: 'Tasbih', icon: Compass },
+            { id: 'quran', label: "Qur'an", icon: BookOpen },
+            { id: 'pustaka', label: 'Hadits/Doa', icon: HeartHandshake },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSection(tab.id)}
+              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                active ? 'text-emerald-950 font-semibold' : 'text-emerald-900/60'
+              }`}
+            >
+              <Icon className={`h-5 w-5 ${active ? 'text-amber-600' : ''}`} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      <OfflineIndicator />
+    </div>
+  );
+}
