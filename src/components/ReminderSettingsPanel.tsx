@@ -9,11 +9,13 @@ import {
 interface ReminderSettingsPanelProps {
   settings: ReminderSettings;
   onChange: (next: ReminderSettings) => void;
+  onTestFullAdzan?: () => void;
 }
 
 export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
   settings,
   onChange,
+  onTestFullAdzan,
 }) => {
   const [perm, setPerm] = useState<NotificationPermission | 'unsupported'>(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
@@ -37,12 +39,12 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
     }
   };
 
-  const handleTestItem = async (title: string, body: string) => {
+  const handleTestItem = async (title: string, body: string, silent = false) => {
     if (perm !== 'granted') {
       const res = await requestBrowserNotificationPermission();
       setPerm(res);
     }
-    const sent = await dispatchIslamicNotification(title, body);
+    const sent = await dispatchIslamicNotification(title, body, undefined, { silent });
     setFeedback(
       sent
         ? `Notifikasi uji "${title}" berhasil dikirim.`
@@ -110,7 +112,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
         <button
           type="button"
           onClick={() => void handleEnableNotifications()}
-          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-xs font-semibold text-emerald-950 hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-xs font-semibold text-emerald-950 hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <BellRing className="h-4 w-4" />
           <span>
@@ -129,12 +131,28 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       {/* Adzan 5 Waktu Card */}
       <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="space-y-1">
-          <h3 className="text-base font-bold text-emerald-950">Notifikasi Setiap Waktu Adzan (5 Waktu)</h3>
+          <h3 className="text-base font-bold text-emerald-950">Notifikasi &amp; Suara Adzan (5 Waktu)</h3>
           <p className="text-xs text-emerald-900/70">
-            Mengirim notifikasi sistem saat Subuh, Dzuhur, Ashar, Maghrib, dan Isya tiba sesuai kota Anda.
+            Mengirim notice dan memutar beduk + pengantar + suara adzan lengkap saat masuk waktu sholat.
           </p>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onTestFullAdzan && (
+            <button
+              type="button"
+              onClick={() => {
+                onTestFullAdzan();
+                void handleTestItem(
+                  'Waktu Sholat Telah Tiba — Luthfi Hijrah',
+                  'Memutar beduk, suara pengantar, dan kumandang adzan.',
+                  true,
+                );
+              }}
+              className="rounded-lg bg-[#044E3B] px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer"
+            >
+              Tes Notice + Adzan (HP)
+            </button>
+          )}
           <button
             type="button"
             onClick={() =>
@@ -145,7 +163,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
             }
             className="rounded-lg border border-emerald-900/15 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 cursor-pointer"
           >
-            Tes Notifikasi
+            Tes Notice Saja
           </button>
           <input
             type="checkbox"

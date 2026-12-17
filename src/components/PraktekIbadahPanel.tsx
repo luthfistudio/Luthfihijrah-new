@@ -90,7 +90,7 @@ export const PraktekIbadahPanel: React.FC = () => {
             {s.arabic && (
               <div className="mt-4 rounded-xl border border-amber-500/20 bg-[#FBF9F2] p-4 space-y-2.5">
                 <p
-                  className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.15]"
+                  className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.8] py-1"
                   lang="ar"
                 >
                   {s.arabic}
@@ -226,7 +226,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                   <span>Dengarkan Niat</span>
                 </button>
               </div>
-              <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.15]" lang="ar">
+              <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.8] py-1" lang="ar">
                 {selectedWajib.arabic}
               </p>
               <p className="text-sm font-semibold text-emerald-900">{selectedWajib.latin}</p>
@@ -298,7 +298,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                   <span>Dengarkan</span>
                 </button>
               </div>
-              <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.15]" lang="ar">
+              <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.8] py-1" lang="ar">
                 {selectedSunnah.niatArabic}
               </p>
               <p className="text-sm font-semibold text-emerald-900">{selectedSunnah.niatLatin}</p>
@@ -344,7 +344,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                     <span>Dengarkan Doa</span>
                   </button>
                 </div>
-                <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.2]" lang="ar">
+                <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.8] py-1" lang="ar">
                   {selectedSunnah.specialDuaArabic}
                 </p>
                 <p className="text-xs sm:text-sm font-semibold text-emerald-900 leading-relaxed">
@@ -391,7 +391,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                       <span>Dengarkan</span>
                     </button>
                   </div>
-                  <p className="font-arabic text-2xl text-emerald-950 text-right leading-[2.15]" lang="ar">
+                  <p className="font-arabic text-2xl text-emerald-950 text-right leading-[2.8] py-1" lang="ar">
                     {niat.arabic}
                   </p>
                   <p className="text-xs font-semibold text-emerald-900">{niat.latin}</p>

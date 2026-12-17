@@ -22,6 +22,7 @@ export default defineConfig(() => {
           theme_color: '#044E3B',
           background_color: '#022C22',
           display: 'standalone',
+          orientation: 'any',
           start_url: '/',
           scope: '/',
           icons: [
@@ -46,8 +47,8 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json,mp3}'],
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: /\/assets\/aistudio\/.*\.mp3$/i,
@@ -57,6 +58,62 @@ export default defineConfig(() => {
                 expiration: {
                   maxEntries: 12,
                   maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/data\/.*\.json$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'islamic-datasets-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/equran\.id\/api\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'equran-api-cache',
+                expiration: {
+                  maxEntries: 140,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/api\.alquran\.cloud\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'alquran-cloud-api-cache',
+                expiration: {
+                  maxEntries: 140,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/cdn\.equran\.id\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'equran-audio-cache',
+                expiration: {
+                  maxEntries: 150,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],

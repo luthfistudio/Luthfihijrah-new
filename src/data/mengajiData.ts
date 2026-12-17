@@ -41,94 +41,331 @@ export const HIJAIYAH_LETTERS: HijaiyahLetter[] = [
   { id: 29, letter: 'ي', name: 'Ya', latin: 'Y', makhraj: 'Tengah lidah ke arah langit-langit atas', fathahSound: 'Ya', kasrahSound: 'Yi', dhammahSound: 'Yu' },
 ];
 
+export interface IqraDrillItem {
+  arabic: string;
+  latin: string;
+  note: string;
+}
+
+export interface IqraChapter {
+  id: string;
+  title: string;
+  targetSkill: string;
+  items: IqraDrillItem[];
+}
+
 export interface IqraLesson {
   jilid: number;
   title: string;
   subtitle: string;
-  items: {
-    arabic: string;
-    latin: string;
-    note: string;
-  }[];
+  chapters: IqraChapter[];
 }
 
 export const IQRA_LESSONS: IqraLesson[] = [
   {
     jilid: 1,
-    title: 'Iqra Jilid 1 — Pengenalan Huruf & Harakat Fathah',
-    subtitle: 'Membaca huruf hijaiyah tunggal berharakat Fathah secara pendek dan tegas.',
-    items: [
-      { arabic: 'بَ تَ ثَ', latin: 'Ba - Ta - Tsa', note: 'Baca pendek dan jelas tanpa dipanjangkan' },
-      { arabic: 'جَ حَ خَ', latin: 'Ja - Ha - Kha', note: 'Bedakan Ha (tengah tenggorokan) dan Kha' },
-      { arabic: 'دَ ذَ رَ', latin: 'Da - Dza - Ra', note: 'Ujung lidah lembut untuk Dzal' },
-      { arabic: 'سَ شَ صَ', latin: 'Sa - Sya - Sha', note: 'Shad diucapkan lebih tebal' },
-      { arabic: 'ضَ طَ ظَ', latin: 'Dha - Tha - Zha', note: 'Huruf isti’la dibaca tebal penuh' },
-      { arabic: 'عَ غَ فَ', latin: "'A - Gha - Fa", note: "Ain keluar dari tengah tenggorokan" },
+    title: 'Iqra Jilid 1 — Pengenalan Huruf Tunggal & Fathah',
+    subtitle: 'Menguasai seluruh 29 huruf hijaiyah berharakat Fathah dengan bacaan pendek, cepat, dan tegas.',
+    chapters: [
+      {
+        id: 'j1-b1',
+        title: 'Bab 1: Alif hingga Kha (ا – خ)',
+        targetSkill: 'Membaca huruf awal dengan ketukan pendek tanpa diseret.',
+        items: [
+          { arabic: 'أَ بَ تَ ثَ', latin: 'A - Ba - Ta - Tsa', note: 'Baca putus-putus, pendek, jangan dipanjangkan' },
+          { arabic: 'بَ تَ بَ تَ', latin: 'Ba - Ta - Ba - Ta', note: 'Bedakan titik di bawah (Ba) dan dua titik di atas (Ta)' },
+          { arabic: 'جَ حَ خَ', latin: 'Ja - Ha - Kha', note: 'Ha bersih dari tengah tenggorokan; Kha agak serak lembut' },
+          { arabic: 'أَ خَ جَ حَ', latin: 'A - Kha - Ja - Ha', note: 'Latihan kelancaran kombinasi acak' },
+        ],
+      },
+      {
+        id: 'j1-b2',
+        title: 'Bab 2: Dal hingga Dhad (د – ض)',
+        targetSkill: 'Membedakan huruf berdesis dan huruf tebal.',
+        items: [
+          { arabic: 'دَ ذَ رَ زَ', latin: 'Da - Dza - Ra - Za', note: 'Dzal ujung lidah menempel gigi; Zai berdesis' },
+          { arabic: 'سَ شَ صَ ضَ', latin: 'Sa - Sya - Sha - Dha', note: 'Shad dan Dhad dibaca tebal penuh (mulut berisi)' },
+          { arabic: 'ثَ سَ شَ صَ', latin: 'Tsa - Sa - Sya - Sha', note: 'Uji ketepatan makhraj huruf mirip bunyi S' },
+          { arabic: 'ذَ زَ ضَ دَ', latin: 'Dza - Za - Dha - Da', note: 'Jaga tempo pendek 1 ketukan setiap huruf' },
+        ],
+      },
+      {
+        id: 'j1-b3',
+        title: 'Bab 3: Tha hingga Ya (ط – ي)',
+        targetSkill: 'Menuntaskan seluruh huruf hingga Ya.',
+        items: [
+          { arabic: 'طَ ظَ عَ غَ', latin: "Tha - Zha - 'A - Gha", note: "Ain ditekan di tengah tenggorokan; Ghain di tenggorokan atas" },
+          { arabic: 'فَ قَ كَ لَ', latin: 'Fa - Qa - Ka - La', note: 'Qaf dari pangkal lidah tebal; Kaf lebih ringan' },
+          { arabic: 'مَ نَ وَ هَ', latin: 'Ma - Na - Wa - Ha', note: 'Ha besar keluar dari dada (pangkal tenggorokan)' },
+          { arabic: 'ءَ يَ هَ عَ', latin: "A - Ya - Ha - 'A", note: 'Latihan evaluasi seluruh huruf tunggal' },
+        ],
+      },
+      {
+        id: 'j1-b4',
+        title: 'Bab 4: Rangkaian 3 Huruf Terpisah',
+        targetSkill: 'Evaluasi kelancaran Jilid 1 sebelum naik ke Jilid 2.',
+        items: [
+          { arabic: 'دَ رَ سَ', latin: 'Da - Ra - Sa', note: 'Baca langsung tiga huruf tanpa mengeja' },
+          { arabic: 'ذَ هَ بَ', latin: 'Dza - Ha - Ba', note: 'Ha dari dada keluar lembut' },
+          { arabic: 'قَ رَ أَ', latin: 'Qa - Ra - A', note: 'Qaf tebal, Hamzah pendek tegas' },
+          { arabic: 'شَ كَ رَ', latin: 'Sya - Ka - Ra', note: 'Siap lanjut ke huruf sambung di Jilid 2' },
+        ],
+      },
     ],
   },
   {
     jilid: 2,
-    title: 'Iqra Jilid 2 — Huruf Bersambung & Mad Asli',
-    subtitle: 'Mengenal perubahan bentuk huruf ketika disambung di awal, tengah, dan akhir.',
-    items: [
-      { arabic: 'كَتَبَ', latin: 'Ka-ta-ba', note: 'Tiga huruf bersambung pendek' },
-      { arabic: 'ذَهَبَ', latin: 'Dza-ha-ba', note: 'Dzal tidak bisa disambung ke kiri' },
-      { arabic: 'قَالَ', latin: 'Qaa-la', note: 'Alif sesudah Fathah dibaca panjang 2 harakat' },
-      { arabic: 'سَمِعَ', latin: 'Sa-mi-a', note: 'Latihan kelancaran huruf sambung' },
-      { arabic: 'عَمِلَ', latin: 'A-mi-la', note: 'Ain di awal kata berharakat fathah' },
-      { arabic: 'كِتَابَ', latin: 'Ki-taa-ba', note: 'Taa dibaca panjang 2 ketukan' },
+    title: 'Iqra Jilid 2 — Huruf Bersambung & Mad Asli Alif',
+    subtitle: 'Mengenal perubahan bentuk huruf di awal, tengah, akhir serta bacaan panjang 2 harakat (Fathah + Alif).',
+    chapters: [
+      {
+        id: 'j2-b1',
+        title: 'Bab 1: Bentuk Sambung Awal-Tengah-Akhir',
+        targetSkill: 'Mengenali titik dan kepala huruf saat dirangkai.',
+        items: [
+          { arabic: 'بَتَثَ · جَحَخَ', latin: 'Ba-Ta-Tsa · Ja-Ha-Kha', note: 'Lihat posisi titik saat huruf disambung' },
+          { arabic: 'كَتَبَ · نَصَرَ', latin: 'Ka-ta-ba · Na-sha-ra', note: 'Semua huruf tetap dibaca pendek 1 ketukan' },
+          { arabic: 'سَجَدَ · حَمِدَ', latin: 'Sa-ja-da · Ha-mi-da', note: 'Fokus pada perubahan Kaf, Jim, dan Ha' },
+          { arabic: 'عَلِمَ · غَفَرَ', latin: "'A-li-ma · Gha-fa-ra", note: 'Ain dan Ghain di awal berKepala bulat' },
+        ],
+      },
+      {
+        id: 'j2-b2',
+        title: 'Bab 2: Huruf yang Tidak Bisa Disambung ke Kiri',
+        targetSkill: 'Mengenali 6 huruf (ا د ذ ر ز و) yang terputus sesudahnya.',
+        items: [
+          { arabic: 'أَخَذَ · أَمَرَ', latin: 'A-kha-dza · A-ma-ra', note: 'Alif dan Dzal tidak bersambung ke huruf kiri' },
+          { arabic: 'وَلَدَ · وَعَدَ', latin: 'Wa-la-da · Wa-‘a-da', note: 'Wau dan Dal berdiri terpisah di kiri' },
+          { arabic: 'رَزَقَ · زَرَعَ', latin: 'Ra-za-qa · Za-ra-‘a', note: 'Ra dan Zai hanya bisa disambung dari kanan' },
+          { arabic: 'ذَكَرَ · عَبَدَ', latin: 'Dza-ka-ra · ‘A-ba-da', note: 'Latihan membaca kata dengan huruf putus' },
+        ],
+      },
+      {
+        id: 'j2-b3',
+        title: 'Bab 3: Bacaan Panjang Alif (Mad Thabi’i 2 Harakat)',
+        targetSkill: 'Membedakan huruf pendek (1 ketukan) dan panjang Alif (2 ketukan).',
+        items: [
+          { arabic: 'قَالَ · تَابَ', latin: 'Qaa-la · Taa-ba', note: 'Qaa dan Taa dipanjangkan tepat 2 ketukan' },
+          { arabic: 'جَاهَدَ · صَابَرَ', latin: 'Jaa-ha-da · Shaa-ba-ra', note: 'Huruf pertama panjang, sisanya tetap pendek' },
+          { arabic: 'كَاتَبَ · خَالِدَ', latin: 'Kaa-ta-ba · Khaa-li-da', note: 'Jangan memanjangkan huruf yang tidak beralif' },
+          { arabic: 'سَمَاوَاتِ · كِتَابَ', latin: 'Sa-maa-waa-ti · Ki-taa-ba', note: 'Fathah tegak juga dibaca panjang 2 harakat' },
+        ],
+      },
+      {
+        id: 'j2-b4',
+        title: 'Bab 4: Evaluasi Jilid 2',
+        targetSkill: 'Memastikan panjang-pendek kalimat sambung tepat.',
+        items: [
+          { arabic: 'مَالِكِ يَوْمِ', latin: 'Maa-li-ki yau-mi', note: 'Maa panjang 2 harakat, liki pendek' },
+          { arabic: 'صِرَاطَ الَّذِينَ', latin: 'Shi-raa-thal-la-dzii-na', note: 'Raa panjang 2 ketukan' },
+          { arabic: 'خَلَقَ الْإِنْسَانَ', latin: 'Kha-la-qal-in-saa-na', note: 'Suku kata Saa dibaca panjang 2 ketukan' },
+          { arabic: 'تَبَارَكَ اسْمُ', latin: 'Ta-baa-ra-kas-mu', note: 'Ta pendek, baa panjang 2 harakat' },
+        ],
+      },
     ],
   },
   {
     jilid: 3,
-    title: 'Iqra Jilid 3 — Kasrah, Dhammah & Mad Ya/Wau',
-    subtitle: 'Memadukan harakat Fathah (a), Kasrah (i), dan Dhammah (u) secara seimbang.',
-    items: [
-      { arabic: 'بِسْمِ', latin: 'Bis-mi', note: 'Kasrah dibaca i dengan rahang turun' },
-      { arabic: 'كُتُبٌ', latin: 'Ku-tu-bun', note: 'Dhammah dengan bibir membulat' },
-      { arabic: 'عَلِيمٌ', latin: 'A-lii-mun', note: 'Ya sukun setelah kasrah panjang 2 harakat' },
-      { arabic: 'غَفُورٌ', latin: 'Gha-fuu-run', note: 'Wau sukun setelah dhammah panjang 2 harakat' },
-      { arabic: 'رَحِيمٌ', latin: 'Ra-hii-mun', note: 'Kombinasi Fathah, Kasrah, Mad Ya' },
-      { arabic: 'يُؤْمِنُ', latin: 'Yu-mi-nu', note: 'Hamzah sukun ditekan singkat' },
+    title: 'Iqra Jilid 3 — Kasrah, Dhammah & Mad Ya / Wau',
+    subtitle: 'Memadukan vokal a-i-u dengan fasih serta bacaan panjang 2 harakat untuk Kasrah + Ya dan Dhammah + Wau.',
+    chapters: [
+      {
+        id: 'j3-b1',
+        title: 'Bab 1: Mengenal Harakat Kasrah (i)',
+        targetSkill: 'Mengucapkan vokal "i" bersih tanpa condong ke huruf "e".',
+        items: [
+          { arabic: 'بِ تِ ثِ جِ', latin: 'Bi - Ti - Tsi - Ji', note: 'Rahang diturunkan ringan untuk bunyi i bersih' },
+          { arabic: 'بِسْمِ · رَبِّ', latin: 'Bis-mi · Rab-bi', note: 'Kasrah di akhir kata tetap jelas i' },
+          { arabic: 'عَلِمَ · سَمِعَ', latin: '‘A-li-ma · Sa-mi-‘a', note: 'Kombinasi Fathah dan Kasrah pendek' },
+          { arabic: 'شَهِدَ · حَفِظَ', latin: 'Sya-hi-da · Ha-fi-zha', note: 'Jaga artikulasi tipis dan tebal huruf' },
+        ],
+      },
+      {
+        id: 'j3-b2',
+        title: 'Bab 2: Mengenal Harakat Dhammah (u)',
+        targetSkill: 'Mengucapkan vokal "u" jelas dengan memonyongkan kedua bibir.',
+        items: [
+          { arabic: 'بُ تُ ثُ جُ', latin: 'Bu - Tu - Tsu - Ju', note: 'Bibir membulat sempurna untuk vokal u' },
+          { arabic: 'كُتِبَ · رُسُلُ', latin: 'Ku-ti-ba · Ru-su-lu', note: 'Perpaduan u, i, a seimbang' },
+          { arabic: 'خُلِقَ · يُكْتَبُ', latin: 'Khu-li-qa · Yuk-ta-bu', note: 'Tidak ada huruf yang terpeleset ke o' },
+          { arabic: 'نَعْبُدُ · نَسْتَعِينُ', latin: 'Na‘-bu-du · Nas-ta-‘ii-nu', note: 'Latihan kata dalam Al-Fatihah' },
+        ],
+      },
+      {
+        id: 'j3-b3',
+        title: 'Bab 3: Mad Thabi’i Ya Sukun & Wau Sukun',
+        targetSkill: 'Memanjangkan 2 harakat saat Kasrah bertemu يْ atau Dhammah bertemu وْ.',
+        items: [
+          { arabic: 'فِي · قِيلَ', latin: 'Fii · Qii-la', note: 'Kasrah diikuti Ya sukun dibaca panjang 2 harakat' },
+          { arabic: 'قُولُوا · نُورُ', latin: 'Quu-luu · Nuu-ru', note: 'Dhammah diikuti Wau sukun panjang 2 harakat' },
+          { arabic: 'عَلِيمٌ · حَكِيمٌ', latin: '‘A-lii-mun · Ha-kii-mun', note: 'Lii dan Kii dibaca tepat 2 ketukan' },
+          { arabic: 'غَفُورٌ · رَحِيمٌ', latin: 'Gha-fuu-run · Ra-hii-mun', note: 'Panjang seimbang 2 harakat pada Mad Wau & Ya' },
+        ],
+      },
+      {
+        id: 'j3-b4',
+        title: 'Bab 4: Evaluasi Vokal a-i-u & Mad',
+        targetSkill: 'Kelancaran kombinasi semua harakat dasar.',
+        items: [
+          { arabic: 'يُؤْمِنُونَ', latin: 'Yu’-mi-nuu-na', note: 'Nu dipanjangkan 2 harakat' },
+          { arabic: 'مُسْلِمِينَ', latin: 'Mus-li-mii-na', note: 'Mii dipanjangkan 2 harakat' },
+          { arabic: 'وَهَدَيْنَاهُ', latin: 'Wa-ha-dai-naa-hu', note: 'Perhatikan Ha pendek di akhir' },
+          { arabic: 'أُوذِينَا', latin: 'Uu-dzii-naa', note: 'Tiga mad berurutan masing-masing 2 harakat' },
+        ],
+      },
     ],
   },
   {
     jilid: 4,
     title: 'Iqra Jilid 4 — Tanwin, Sukun & Qalqalah Dasar',
-    subtitle: 'Mengenal bunyi an, in, un serta pantulan huruf Qalqalah saat sukun.',
-    items: [
-      { arabic: 'أَحَدٌ', latin: 'A-ha-dun', note: 'Dhammatain dibaca -un' },
-      { arabic: 'مِنْ خَوْفٍ', latin: 'Min khau-fin', note: 'Nun sukun bertemu Kha dibaca jelas (Izhar)' },
-      { arabic: 'أَبْتَرُ', latin: 'Ab-ta-ru', note: 'Ba sukun memantul ringan (Qalqalah)' },
-      { arabic: 'يَدْخُلُ', latin: 'Yad-khu-lu', note: 'Dal sukun dipantulkan dengan jelas' },
-      { arabic: 'شَيْئًا', latin: 'Syai-an', note: 'Fathatain diiringi alif' },
-      { arabic: 'مُبِينٍ', latin: 'Mu-bii-nin', note: 'Kasratain di akhir kata' },
+    subtitle: 'Mengenal bunyi an-in-un, huruf mati (sukun), mad layyin, serta pantulan suara Qalqalah.',
+    chapters: [
+      {
+        id: 'j4-b1',
+        title: 'Bab 1: Harakat Tanwin (ـً ـٍ ـٌ)',
+        targetSkill: 'Membedakan bunyi -an (Fathatain), -in (Kasratain), dan -un (Dhammatain).',
+        items: [
+          { arabic: 'بًا بٍِ بٌ · حَسَنًا', latin: 'Ban Bin Bun · Ha-sa-nan', note: 'Fathatain umumnya diikuti Alif pembantu' },
+          { arabic: 'أَحَدٌ · صَمَدٌ', latin: 'A-ha-dun · Sha-ma-dun', note: 'Dhammatain dibaca -un jelas saat washal' },
+          { arabic: 'مُبِينٍ · كَرِيمٍ', latin: 'Mu-bii-nin · Ka-rii-min', note: 'Kasratain dibaca -in di huruf akhir' },
+          { arabic: 'عَلِيمًا حَكِيمًا', latin: '‘A-lii-man Ha-kii-maa', note: 'Pertemuan Tanwin dengan Ha berbunyi jelas' },
+        ],
+      },
+      {
+        id: 'j4-b2',
+        title: 'Bab 2: Huruf Bersukun (ـْ) & Layyin',
+        targetSkill: 'Membaca huruf mati dengan mantap tanpa memantul jika bukan Qalqalah.',
+        items: [
+          { arabic: 'الْحَمْدُ · أَنْعَمْتَ', latin: 'Al-ham-du · An-‘am-ta', note: 'Mim dan Nun sukun ditahan mantap tanpa pantulan' },
+          { arabic: 'بَيْتٍ · خَوْفٍ', latin: 'Bai-tin · Khau-fin', note: 'Huruf Layyin: Fathah bertemu Ya/Wau sukun' },
+          { arabic: 'يَأْكُلُ · مُؤْمِنٌ', latin: 'Ya’-ku-lu · Mu’-mi-nun', note: 'Hamzah sukun diputus tegas di pangkal tenggorokan' },
+          { arabic: 'يَعْمَلُ · نَعْبُدُ', latin: 'Ya‘-ma-lu · Na‘-bu-du', note: 'Ain sukun dialirkan lembut (tawassuth)' },
+        ],
+      },
+      {
+        id: 'j4-b3',
+        title: 'Bab 3: Qalqalah Sughra (ق ط ب ج د Sukun)',
+        targetSkill: 'Memantulkan 5 huruf Qalqalah saat berharakat sukun di tengah kata.',
+        items: [
+          { arabic: 'أَبْتَرُ · يَقْتُلُ', latin: 'Ab-ta-ru · Yaq-tu-lu', note: 'Ba dan Qaf sukun dipantulkan ringan' },
+          { arabic: 'يَدْخُلُ · أَجْرًا', latin: 'Yad-khu-lu · Aj-ran', note: 'Dal dan Jim sukun memantul mantap' },
+          { arabic: 'أَطْعَمَهُمْ · يَبْطِشُ', latin: 'Ath-‘a-ma-hum · Yab-thi-syu', note: 'Tha sukun dipantulkan tebal' },
+          { arabic: 'سُبْحَانَ رَبِّي', latin: 'Sub-haa-na rab-bii', note: 'Pantulan Ba sukun tidak boleh berbunyi seperti a/e berlebihan' },
+        ],
+      },
+      {
+        id: 'j4-b4',
+        title: 'Bab 4: Izhar Halqi Dasar',
+        targetSkill: 'Membaca Nun sukun/Tanwin dengan terang saat bertemu huruf tenggorokan.',
+        items: [
+          { arabic: 'مِنْ خَوْفٍ', latin: 'Min khau-fin', note: 'Nun mati bertemu Kha dibaca jelas tanpa dengung' },
+          { arabic: 'مَنْ آمَنَ', latin: 'Man aa-ma-na', note: 'Nun sukun bertemu Alif dibaca terang' },
+          { arabic: 'عَلِيمٌ حَكِيمٌ', latin: '‘A-lii-mun ha-kii-mun', note: 'Dhammatain bertemu Ha dibaca terang' },
+          { arabic: 'أَنْعَمْتَ عَلَيْهِمْ', latin: 'An-‘am-ta ‘a-lai-him', note: 'Nun mati bertemu Ain tetap tegas jelas' },
+        ],
+      },
     ],
   },
   {
     jilid: 5,
-    title: 'Iqra Jilid 5 — Tasydid, Alif Lam & Waqaf',
-    subtitle: 'Penekanan huruf bertasydid, Alif Lam Syamsiyah/Qamariyah, dan cara berhenti.',
-    items: [
-      { arabic: 'إِيَّاكَ', latin: 'Iy-yaa-ka', note: 'Tasydid pada Ya ditahan sejenak' },
-      { arabic: 'الشَّمْسُ', latin: 'Asy-syam-su', note: 'Alif Lam Syamsiyah melebur ke Syin' },
-      { arabic: 'الْقَمَرُ', latin: 'Al-qa-ma-ru', note: 'Alif Lam Qamariyah dibaca jelas Al-' },
-      { arabic: 'رَبِّ الْعَالَمِينَ', latin: 'Rab-bil ‘aa-la-miin', note: 'Waqaf di akhir ayat' },
-      { arabic: 'الضَّالِّينَ', latin: 'Adh-dhaaaal-liin', note: 'Mad Lazim Mutsaqqal Kilmi 6 harakat' },
-      { arabic: 'إِنَّ اللَّهَ', latin: 'In-nal-laa-ha', note: 'Ghunnah musyaddadah ditahan 2 harakat' },
+    title: 'Iqra Jilid 5 — Tasydid, Alif Lam, Ghunnah & Waqaf',
+    subtitle: 'Menekan huruf bertasydid, membedakan Alif Lam Qamariyah vs Syamsiyah, serta cara berhenti pada akhir ayat.',
+    chapters: [
+      {
+        id: 'j5-b1',
+        title: 'Bab 1: Huruf Bertasydid (ـّ) & Ghunnah',
+        targetSkill: 'Menekan ganda huruf bertasydid; menahan dengung 2 harakat khusus نّ dan مّ.',
+        items: [
+          { arabic: 'إِيَّاكَ · رَبِّ', latin: 'Iy-yaa-ka · Rab-bi', note: 'Huruf bertasydid dibaca seolah huruf rangkap dua' },
+          { arabic: 'إِنَّ · ثُمَّ', latin: 'In-na · Tsum-ma', note: 'Ghunnah: Nun & Mim tasydid didengungkan 2 harakat' },
+          { arabic: 'تَبَّتْ · وَتَبَّ', latin: 'Tab-bat · Wa-tab-b', note: 'Tekan dulu lalu hentikan atau pantulkan pada waqaf' },
+          { arabic: 'عَمَّ يَتَسَاءَلُونَ', latin: '‘Am-ma ya-ta-saa-a-luun', note: 'Tahan dengung Mim tasydid sebelum lanjut' },
+        ],
+      },
+      {
+        id: 'j5-b2',
+        title: 'Bab 2: Alif Lam Qamariyah & Syamsiyah',
+        targetSkill: 'Mengetahui kapan Lam dibaca jelas dan kapan melebur ke huruf tasydid.',
+        items: [
+          { arabic: 'الْقَمَرُ · الْحَمْدُ', latin: 'Al-qa-ma-ru · Al-ham-du', note: 'Alif Lam Qamariyah: Lam sukun dibaca jelas "Al"' },
+          { arabic: 'الشَّمْسُ · النَّاسُ', latin: 'Asy-syam-su · An-naa-su', note: 'Alif Lam Syamsiyah: Lam dilebur masuk ke huruf bertasydid' },
+          { arabic: 'الرَّحْمَنِ الرَّحِيمِ', latin: 'Ar-rah-maa-nir-ra-hiim', note: 'Alif Lam melebur ke huruf Ra bertasydid' },
+          { arabic: 'الْكِتَابُ الْمُبِينُ', latin: 'Al-ki-taa-bul-mu-biin', note: 'Gabungan dua Alif Lam Qamariyah' },
+        ],
+      },
+      {
+        id: 'j5-b3',
+        title: 'Bab 3: Cara Berhenti (Waqaf) & Mad Iwadh',
+        targetSkill: 'Menghentikan bacaan akhir kalimat dengan kaidah waqaf yang benar.',
+        items: [
+          { arabic: 'رَحْمَةً ← رَحْمَهْ', latin: 'Rah-ma-tan → Rah-mah', note: 'Ta Marbutah (ة) ketika waqaf dibaca seperti Ha sukun' },
+          { arabic: 'حَكِيمًا ← حَكِيمَا', latin: 'Ha-kii-man → Ha-kii-maa', note: 'Mad Iwadh: Fathatain saat berhenti dibaca panjang 2 harakat' },
+          { arabic: 'يَعْلَمُونَ ← يَعْلَمُونْ', latin: 'Ya‘-la-muun', note: 'Mad Aridh Lissukun dipanjangkan 2, 4, atau 6 harakat' },
+          { arabic: 'قُلْ هُوَ اللَّهُ أَحَدٌ', latin: 'Qul hu-wal-laa-hu a-had', note: 'Waqaf pada Dal berharakat memunculkan Qalqalah Kubra' },
+        ],
+      },
+      {
+        id: 'j5-b4',
+        title: 'Bab 4: Mad Wajib, Mad Jaiz & Mad Lazim',
+        targetSkill: 'Mengenal tanda panjang bendera (~) sepanjang 4–6 harakat.',
+        items: [
+          { arabic: 'جَاءَ · السَّمَاءُ', latin: 'Jaaaa-a · As-sa-maaaa-u', note: 'Mad Wajib Muttashil: panjang 4–5 harakat' },
+          { arabic: 'إِنَّا أَعْطَيْنَاكَ', latin: 'In-naaa a‘-thai-naa-ka', note: 'Mad Jaiz Munfashil: panjang 4–5 harakat' },
+          { arabic: 'وَلَا الضَّالِّينَ', latin: 'Wa-ladh-dhaaaal-liin', note: 'Mad Lazim Mutsaqqal Kilmi: panjang penuh 6 harakat' },
+          { arabic: 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ', latin: 'Sub-haa-nal-laa-hi wa bi-ham-dih', note: 'Lafzhul Jalalah tebal setelah fathah/dhammah, tipis setelah kasrah' },
+        ],
+      },
     ],
   },
   {
     jilid: 6,
-    title: 'Iqra Jilid 6 — Hukum Nun Sukun, Mim Sukun & Waqaf',
-    subtitle: 'Penerapan lengkap tajwid sebelum masuk ke tilawah mushaf Al-Qur’an 30 Juz.',
-    items: [
-      { arabic: 'مَنْ يَقُولُ', latin: 'May-ya-quu-lu', note: 'Idgham Bighunnah: lebur + dengung 2 harakat' },
-      { arabic: 'مِنْ رَبِّهِمْ', latin: 'Mir-rab-bi-him', note: 'Idgham Bilaghunnah: lebur tanpa dengung' },
-      { arabic: 'مِنْ بَعْدِ', latin: 'Mim-ba’di', note: 'Iqlab: Nun sukun berubah menjadi bunyi Mim' },
-      { arabic: 'أَنْفُسَهُمْ', latin: 'An-fu-sa-hum', note: 'Ikhfa Haqiqi: samar disertai dengung' },
-      { arabic: 'لَهُمْ مَغْفِرَةٌ', latin: 'La-hum-magh-fi-rah', note: 'Idgham Mimi: Mim sukun bertemu Mim' },
-      { arabic: 'قُلْ هُوَ اللَّهُ أَحَدٌ', latin: 'Qul hu-wal-laa-hu a-had', note: 'Qalqalah Kubra pada waqaf di akhir ayat' },
+    title: 'Iqra Jilid 6 — Tajwid Lengkap, Muqaththa’ah & Ayat Al-Qur’an',
+    subtitle: 'Pemantapan Idgham, Iqlab, Ikhfa, Mim Sukun, huruf pembuka surah, dan latihan langsung ayat Al-Qur’an.',
+    chapters: [
+      {
+        id: 'j6-b1',
+        title: 'Bab 1: Idgham, Iqlab & Ikhfa Haqiqi',
+        targetSkill: 'Menguasai seluruh hukum Nun Sukun dan Tanwin.',
+        items: [
+          { arabic: 'مَنْ يَقُولُ · خَيْرًا يَرَهُ', latin: 'May-ya-quu-lu · Khai-ray-ya-rah', note: 'Idgham Bighunnah: lebur masuk dengan dengung 2 harakat' },
+          { arabic: 'مِنْ رَبِّهِمْ · هُدًى لِلْمُتَّقِينَ', latin: 'Mir-rab-bi-him · Hu-dal-lil-mut-ta-qiin', note: 'Idgham Bilaghunnah: lebur ke Lam/Ra tanpa dengung' },
+          { arabic: 'مِنْ بَعْدِ · سَمِيعٌ بَصِيرٌ', latin: 'Mim-ba‘-di · Sa-mii-‘um-ba-shiir', note: 'Iqlab: bunyi Nun/Tanwin berubah menjadi Mim samar berdengung' },
+          { arabic: 'أَنْفُسَهُمْ · مِنْ شَرِّ مَا خَلَقَ', latin: 'An-fu-sa-hum · Min syar-ri maa kha-laq', note: 'Ikhfa Haqiqi: samarkan suara Nun dengan dengung 2 harakat' },
+        ],
+      },
+      {
+        id: 'j6-b2',
+        title: 'Bab 2: Hukum Mim Sukun (م) & Idgham Lain',
+        targetSkill: 'Membedakan Ikhfa Syafawi, Idgham Mimi, dan Izhar Syafawi.',
+        items: [
+          { arabic: 'تَرْمِيهِمْ بِحِجَارَةٍ', latin: 'Tar-mii-him bi-hi-jaa-rah', note: 'Ikhfa Syafawi: Mim mati bertemu Ba disamarkan berdengung' },
+          { arabic: 'لَهُمْ مَغْفِرَةٌ', latin: 'La-hum-magh-fi-rah', note: 'Idgham Mimi: Mim sukun bertemu Mim melebur berdengung' },
+          { arabic: 'أَنْتُمْ فِيهَا خَالِدُونَ', latin: 'An-tum fii-haa khaa-li-duun', note: 'Izhar Syafawi: Mim mati bertemu Fa dibaca jelas (bibir rapat)' },
+          { arabic: 'عَلَيْهِمْ وَلَا الضَّالِّينَ', latin: '‘A-lai-him wa-ladh-dhaaaal-liin', note: 'Hati-hati jangan mendengungkan Mim sukun saat bertemu Wau/Fa' },
+        ],
+      },
+      {
+        id: 'j6-b3',
+        title: 'Bab 3: Fawatihus Suwar (Huruf Pembuka Surah)',
+        targetSkill: 'Membaca huruf-huruf Muqaththa’ah sesuai nama aslinya 2–6 harakat.',
+        items: [
+          { arabic: 'الم', latin: 'Alif - Laaaam - Miiiim', note: 'Alif (1 hrkt), Lam (6 hrkt diidghamkan ke Mim), Mim (6 hrkt)' },
+          { arabic: 'يس · طه', latin: 'Yaa-Siiiin · Thaa-Haa', note: 'Ya/Tha/Ha 2 harakat; Sin dibaca 6 harakat' },
+          { arabic: 'حم · ق · ن', latin: 'Haa-Miiiim · Qaaaf · Nuuun', note: 'Mim, Qaf, Nun dipanjangkan penuh 6 harakat' },
+          { arabic: 'كهيعص', latin: 'Kaaaf - Haa - Yaa - ‘Aiiin - Shaaad', note: 'Kaf/Ain/Shad 6 harakat, Ha & Ya 2 harakat' },
+        ],
+      },
+      {
+        id: 'j6-b4',
+        title: 'Bab 4: Latihan Ayat Lengkap (Persiapan Al-Qur’an)',
+        targetSkill: 'Menerapkan semua ilmu Iqro pada bacaan ayat utuh dengan tartil.',
+        items: [
+          { arabic: 'قُلْ أَعُوذُ بِرَبِّ النَّاسِ', latin: 'Qul a-‘uu-dzu bi-rab-bin-naas', note: 'Alif Lam Syamsiyah + Ghunnah Nun Tasydid + Mad Aridh' },
+          { arabic: 'إِنَّا أَنْزَلْنَاهُ فِي لَيْلَةِ الْقَدْرِ', latin: 'In-naaa an-zal-naa-hu fii lai-la-til-qadr', note: 'Ghunnah, Mad Jaiz, Ikhfa, Mad Thabi’i, dan Qalqalah Dal' },
+          { arabic: 'فَمَنْ يَعْمَلْ مِثْقَالَ ذَرَّةٍ خَيْرًا يَرَهُ', latin: 'Fa-may-ya‘-mal mits-qaa-la dzar-ra-tin khai-ray-ya-rah', note: 'Latihan Idgham Bighunnah dan Izhar Halqi' },
+          { arabic: 'اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ', latin: 'Al-laa-hu laaa i-laa-ha il-laa hu-wal-hay-yul-qay-yuum', note: 'Selamat! Anda siap membaca Mushaf Al-Qur’an 30 Juz' },
+        ],
+      },
     ],
   },
 ];

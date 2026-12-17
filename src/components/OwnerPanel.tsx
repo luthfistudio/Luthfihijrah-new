@@ -6,10 +6,11 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 interface UnifiedUserRow {
   uid: string;
+  username?: string;
   displayName: string;
   contact: string;
   whatsappNumber?: string;
-  loginMethod: 'google' | 'whatsapp';
+  loginMethod: 'google' | 'whatsapp' | 'username';
   city?: string;
   lastReadLabel?: string;
   createdAt: string;
@@ -41,52 +42,62 @@ export const OwnerPanel: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [search, setSearch] = useState('');
-  const [methodFilter, setMethodFilter] = useState<'all' | 'google' | 'whatsapp'>('all');
+  const [methodFilter, setMethodFilter] = useState<'all' | 'username' | 'google' | 'whatsapp'>('all');
 
   const fetchAllUsers = useCallback(async () => {
-    if (!isOwner || !firebaseUser) return;
+    if (!isOwner) return;
     setLoading(true);
     setErrorMsg('');
 
     const combined: UnifiedUserRow[] = [];
 
-    // 1. Fetch Google/Gmail users from Firestore (enforced by firestore.rules isAdmin)
-    try {
-      const q = query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'), limit(200));
-      const snap = await getDocs(q);
-      snap.forEach((docSnap) => {
-        const d = docSnap.data();
-        combined.push({
-          uid: String(d.uid || docSnap.id),
-          displayName: String(d.displayName || 'Pengguna Google'),
-          contact: String(d.email || '-'),
-          whatsappNumber: typeof d.whatsappNumber === 'string' ? d.whatsappNumber : undefined,
-          loginMethod: 'google',
-          city: typeof d.city === 'string' ? d.city : undefined,
-          lastReadLabel:
-            d.lastReadSurahName && d.lastReadAyah
-              ? `${d.lastReadSurahName} : ${d.lastReadAyah}`
-              : undefined,
-          createdAt: formatIsoDate(d.createdAt),
-          lastLoginAt: formatIsoDate(d.lastLoginAt),
+    // 1. Fetch Google/Gmail users from Firestore if signed in with Google Owner
+    if (firebaseUser) {
+      try {
+        const q = query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'), limit(200));
+        const snap = await getDocs(q);
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          combined.push({
+            uid: String(d.uid || docSnap.id),
+            username: typeof d.username === 'string' ? d.username : undefined,
+            displayName: String(d.displayName || 'Pengguna Google'),
+            contact: String(d.email || '-'),
+            whatsappNumber: typeof d.whatsappNumber === 'string' ? d.whatsappNumber : undefined,
+            loginMethod: 'google',
+            city: typeof d.city === 'string' ? d.city : undefined,
+            lastReadLabel:
+              d.lastReadSurahName && d.lastReadAyah
+                ? `${d.lastReadSurahName} : ${d.lastReadAyah}`
+                : undefined,
+            createdAt: formatIsoDate(d.createdAt),
+            lastLoginAt: formatIsoDate(d.lastLoginAt),
+          });
         });
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'users');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, 'users');
+      }
     }
 
-    // 2. Fetch WhatsApp users from verified owner endpoint
+    // 2. Fetch Username & WhatsApp users from verified owner endpoint (cookie or Bearer ID token)
     try {
-      const idToken = await firebaseUser.getIdToken();
+      const headers: Record<string, string> = {};
+      if (firebaseUser) {
+        const idToken = await firebaseUser.getIdToken();
+        headers.Authorization = `Bearer ${idToken}`;
+      }
       const resp = await fetch('/api/owner/whatsapp-users', {
-        headers: { Authorization: `Bearer ${idToken}` },
+        credentials: 'include',
+        headers,
       });
       if (resp.ok) {
         const data = (await resp.json()) as {
           users?: Array<{
             uid: string;
+            username?: string;
             displayName: string;
             phone: string;
+            loginMethod?: 'username' | 'whatsapp';
             city?: string;
             lastReadSurahName?: string;
             lastReadAyah?: number;
@@ -95,12 +106,14 @@ export const OwnerPanel: React.FC = () => {
           }>;
         };
         for (const u of data.users || []) {
+          const method = u.loginMethod || 'whatsapp';
           combined.push({
             uid: u.uid,
+            username: u.username,
             displayName: u.displayName,
             contact: u.phone,
-            whatsappNumber: u.phone,
-            loginMethod: 'whatsapp',
+            whatsappNumber: method === 'whatsapp' ? u.phone : undefined,
+            loginMethod: method,
             city: u.city,
             lastReadLabel:
               u.lastReadSurahName && u.lastReadAyah
@@ -110,9 +123,12 @@ export const OwnerPanel: React.FC = () => {
             lastLoginAt: u.lastLoginAt,
           });
         }
+      } else {
+        const errData = (await resp.json().catch(() => ({}))) as { error?: string };
+        setErrorMsg(errData.error || 'Gagal memuat database pengguna server.');
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat database WhatsApp.');
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat database pengguna server.');
     }
 
     combined.sort((a, b) => new Date(b.lastLoginAt).getTime() - new Date(a.lastLoginAt).getTime());
@@ -131,6 +147,7 @@ export const OwnerPanel: React.FC = () => {
       if (!term) return true;
       return (
         row.displayName.toLowerCase().includes(term) ||
+        (row.username || '').toLowerCase().includes(term) ||
         row.contact.toLowerCase().includes(term) ||
         (row.whatsappNumber || '').toLowerCase().includes(term)
       );
@@ -141,16 +158,28 @@ export const OwnerPanel: React.FC = () => {
     return null;
   }
 
+  const usernameCount = rows.filter((r) => r.loginMethod === 'username').length;
   const googleCount = rows.filter((r) => r.loginMethod === 'google').length;
   const waCount = rows.filter((r) => r.loginMethod === 'whatsapp').length;
 
   const exportCsv = () => {
-    const header = ['UID', 'Nama', 'Email/Kontak', 'No WhatsApp', 'Metode Login', 'Terakhir Baca', 'Terdaftar', 'Login Terakhir'];
+    const header = [
+      'UID',
+      'Username',
+      'Nama',
+      'Email/Kontak',
+      'No WhatsApp',
+      'Metode Login',
+      'Terakhir Baca',
+      'Terdaftar',
+      'Login Terakhir',
+    ];
     const lines = [
       header.join(','),
       ...filtered.map((r) =>
         [
           r.uid,
+          `"${(r.username || '-').replace(/"/g, '""')}"`,
           `"${r.displayName.replace(/"/g, '""')}"`,
           `"${r.contact.replace(/"/g, '""')}"`,
           `"${(r.whatsappNumber || '-').replace(/"/g, '""')}"`,
@@ -176,14 +205,19 @@ export const OwnerPanel: React.FC = () => {
         <div>
           <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700">
             <ShieldCheck className="h-4 w-4" />
-            <span>Panel Khusus Owner · ahmadlthfi10@gmail.com</span>
+            <span>Panel Khusus Owner · Tersinkron Database (@TOUWENGS / ahmadlthfi10@gmail.com)</span>
           </p>
           <h2 className="mt-1 font-display text-3xl font-bold text-emerald-950">
             Database Pengguna Terdaftar
           </h2>
           <p className="mt-1 text-sm text-emerald-900/75">
-            Menampilkan seluruh jamaah yang masuk melalui Google/Gmail maupun WhatsApp OTP.
+            Hanya dapat dilihat oleh Owner. Menampilkan jamaah yang masuk melalui Username, Google/Gmail, maupun WhatsApp.
           </p>
+          {!firebaseUser && (
+            <p className="mt-1.5 text-xs text-amber-800">
+              Sedang masuk via @TOUWENGS (menampilkan akun Username &amp; WhatsApp). Masuk juga via Google Owner jika ingin memuat daftar akun Google cloud.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -208,21 +242,27 @@ export const OwnerPanel: React.FC = () => {
       </div>
 
       {/* Summary metrics */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="rounded-2xl border border-emerald-900/10 bg-white p-5">
-          <p className="text-xs font-medium text-emerald-900/65">Total Pengguna Login</p>
+          <p className="text-xs font-medium text-emerald-900/65">Total Pengguna</p>
           <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-emerald-950">
             {rows.length}
           </p>
         </div>
         <div className="rounded-2xl border border-emerald-900/10 bg-white p-5">
-          <p className="text-xs font-medium text-emerald-900/65">Akun Google / Gmail</p>
+          <p className="text-xs font-medium text-emerald-900/65">Akun Username</p>
+          <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-emerald-900">
+            {usernameCount}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-emerald-900/10 bg-white p-5">
+          <p className="text-xs font-medium text-emerald-900/65">Akun Google</p>
           <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-emerald-800">
             {googleCount}
           </p>
         </div>
         <div className="rounded-2xl border border-emerald-900/10 bg-white p-5">
-          <p className="text-xs font-medium text-emerald-900/65">Akun WhatsApp OTP</p>
+          <p className="text-xs font-medium text-emerald-900/65">Akun WhatsApp</p>
           <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-amber-700">
             {waCount}
           </p>
@@ -237,13 +277,13 @@ export const OwnerPanel: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nama, email, atau nomor WhatsApp..."
+            placeholder="Cari username, nama, email, atau nomor WA..."
             className="w-full rounded-xl border border-emerald-900/15 bg-white py-2.5 pl-10 pr-4 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
           />
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl bg-emerald-950/5 p-1">
-          {(['all', 'google', 'whatsapp'] as const).map((m) => (
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-emerald-950/5 p-1">
+          {(['all', 'username', 'google', 'whatsapp'] as const).map((m) => (
             <button
               key={m}
               type="button"
@@ -254,7 +294,13 @@ export const OwnerPanel: React.FC = () => {
                   : 'text-emerald-900/70 hover:text-emerald-950'
               }`}
             >
-              {m === 'all' ? 'Semua' : m === 'google' ? 'Google / Gmail' : 'WhatsApp'}
+              {m === 'all'
+                ? 'Semua'
+                : m === 'username'
+                  ? 'Username'
+                  : m === 'google'
+                    ? 'Google'
+                    : 'WhatsApp'}
             </button>
           ))}
         </div>
@@ -272,8 +318,8 @@ export const OwnerPanel: React.FC = () => {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-emerald-900/10 bg-emerald-950/[0.02] text-xs font-semibold text-emerald-900/70">
-                <th className="px-5 py-3.5">Nama Pengguna</th>
-                <th className="px-5 py-3.5">Email / Nomor WhatsApp</th>
+                <th className="px-5 py-3.5">Username &amp; Nama</th>
+                <th className="px-5 py-3.5">Email / Kontak</th>
                 <th className="px-5 py-3.5">Metode</th>
                 <th className="px-5 py-3.5">Penanda Al-Qur&apos;an</th>
                 <th className="px-5 py-3.5">Login Terakhir</th>
@@ -290,7 +336,12 @@ export const OwnerPanel: React.FC = () => {
               ) : (
                 filtered.map((row) => (
                   <tr key={`${row.loginMethod}-${row.uid}`} className="hover:bg-emerald-50/40">
-                    <td className="px-5 py-3.5 font-medium text-emerald-950">{row.displayName}</td>
+                    <td className="px-5 py-3.5">
+                      <p className="font-semibold text-emerald-950">{row.displayName}</p>
+                      {row.username && (
+                        <p className="font-mono text-xs text-emerald-800/75">@{row.username}</p>
+                      )}
+                    </td>
                     <td className="px-5 py-3.5 text-emerald-900/80">
                       <div>{row.contact}</div>
                       {row.loginMethod === 'google' && row.whatsappNumber && (
@@ -300,7 +351,11 @@ export const OwnerPanel: React.FC = () => {
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-xs font-semibold text-emerald-900">
-                      {row.loginMethod === 'google' ? 'Google / Gmail' : 'WhatsApp OTP'}
+                      {row.loginMethod === 'google'
+                        ? 'Google / Gmail'
+                        : row.loginMethod === 'username'
+                          ? 'Username'
+                          : 'WhatsApp OTP'}
                     </td>
                     <td className="px-5 py-3.5 text-xs text-emerald-900/75">
                       {row.lastReadLabel || '—'}

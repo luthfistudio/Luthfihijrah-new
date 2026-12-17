@@ -20,7 +20,9 @@
   .font-arabic {
     font-family: var(--font-arabic);
     direction: rtl;
-    line-height: 2.15;
+    line-height: 2.8;
+    word-spacing: 0.1em;
+    font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
   }
 
   .tabular-nums {

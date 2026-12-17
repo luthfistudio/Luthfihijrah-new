@@ -301,7 +301,7 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
                     </div>
                   </div>
 
-                  <p className="font-arabic text-2xl text-right text-emerald-950" lang="ar">
+                  <p className="font-arabic text-2xl sm:text-3xl text-right text-emerald-950 leading-[2.8] py-1" lang="ar">
                     {h.arabic}
                   </p>
                   <p className="text-sm text-emerald-950/85 leading-relaxed">{h.translation}</p>
@@ -360,7 +360,7 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
                     </div>
                   </div>
 
-                  <p className="font-arabic text-2xl text-right text-emerald-950" lang="ar">
+                  <p className="font-arabic text-2xl sm:text-3xl text-right text-emerald-950 leading-[2.8] py-1" lang="ar">
                     {d.arabic}
                   </p>
                   {d.latin && (

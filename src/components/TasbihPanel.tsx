@@ -173,7 +173,7 @@ export const TasbihPanel: React.FC = () => {
             {/* Arabic + Latin + Meaning */}
             <div className="rounded-2xl border border-amber-500/25 bg-[#FBF9F2] p-5 sm:p-6 space-y-4">
               <p
-                className="font-arabic text-3xl sm:text-4xl text-emerald-950 text-right leading-[2.2]"
+                className="font-arabic text-3xl sm:text-4xl text-emerald-950 text-right leading-[2.8] py-1"
                 lang="ar"
               >
                 {activeDzikir.arabic}
@@ -378,7 +378,7 @@ export const TasbihPanel: React.FC = () => {
                     {item.defaultTarget}×
                   </span>
                 </div>
-                <p className="font-arabic text-xl text-emerald-950 text-right leading-loose" lang="ar">
+                <p className="font-arabic text-xl text-emerald-950 text-right leading-[2.7] py-1" lang="ar">
                   {item.arabic}
                 </p>
                 <p className="text-xs text-emerald-900/75 line-clamp-2">{item.latin}</p>

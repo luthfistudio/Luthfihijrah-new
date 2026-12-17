@@ -7,7 +7,7 @@ interface SplashLoaderProps {
 
 export const SplashLoader: React.FC<SplashLoaderProps> = ({
   onComplete,
-  durationSeconds = 10,
+  durationSeconds = 2.5,
 }) => {
   const [elapsedMs, setElapsedMs] = useState(0);
   const totalMs = durationSeconds * 1000;
@@ -98,7 +98,7 @@ export const SplashLoader: React.FC<SplashLoaderProps> = ({
         </div>
 
         {/* Brand Wordmark */}
-        <p className="mt-7 font-arabic text-2xl text-amber-300/90" lang="ar">
+        <p className="mt-7 font-arabic text-2xl text-amber-300/90 leading-[2.4]" lang="ar">
           بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ
         </p>
         <h1 className="mt-3 font-display text-4xl sm:text-5xl font-bold tracking-[0.14em] text-amber-100">
@@ -108,7 +108,7 @@ export const SplashLoader: React.FC<SplashLoaderProps> = ({
           Sahabat Ibadah Harian, Al-Qur&apos;an 114 Surah, Hadits &amp; Panduan Mengaji
         </p>
 
-        {/* 10-second deterministic progress bar */}
+        {/* Progress bar */}
         <div className="mt-8 w-full max-w-xs">
           <div className="flex items-center justify-between text-xs text-amber-200/85 mb-2">
             <span>Menyiapkan ruang ibadah</span>
@@ -122,13 +122,13 @@ export const SplashLoader: React.FC<SplashLoaderProps> = ({
           </div>
         </div>
 
-        {elapsedMs >= 1800 && (
+        {elapsedMs >= 500 && (
           <button
             type="button"
             onClick={onComplete}
-            className="mt-6 text-xs font-medium text-amber-200/75 hover:text-amber-100 underline underline-offset-4 transition-colors cursor-pointer"
+            className="mt-6 text-xs font-medium text-amber-200/85 hover:text-amber-100 underline underline-offset-4 transition-colors cursor-pointer"
           >
-            Masuk lebih awal
+            Masuk Sekarang
           </button>
         )}
       </div>

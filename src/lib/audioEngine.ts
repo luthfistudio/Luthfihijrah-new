@@ -1,13 +1,126 @@
-let activeAudio: HTMLAudioElement | null = null;
+let sharedAdzanAudio: HTMLAudioElement | null = null;
+let sharedAudioCtx: AudioContext | null = null;
 let activeBedukTimer: ReturnType<typeof globalThis.setTimeout>[] = [];
 let sequenceCancelled = false;
+let isAdzanAudioPlaying = false;
+let isMediaElementUnlocked = false;
+let unlockListenerInstalled = false;
 
 export type AdzanPhase = 'idle' | 'beduk' | 'voice' | 'adzan';
 
-function createAudioContext(): AudioContext | null {
+// Valid 46-byte silent PCM WAV so mobile browsers bless the singleton HTMLAudioElement
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function getOrCreateAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  return Ctx ? new Ctx() : null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    const Ctx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    sharedAudioCtx = Ctx ? new Ctx() : null;
+  }
+  return sharedAudioCtx;
+}
+
+function getOrCreateAdzanAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAdzanAudio) {
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', 'true');
+    sharedAdzanAudio = audio;
+  }
+  return sharedAdzanAudio;
+}
+
+/**
+ * Call synchronously inside user gestures (click/touch/pointerdown) so Android Chrome
+ * and iOS Safari allow WebAudio (beduk) AND HTMLAudioElement (Adzan MP3) playback
+ * even after async delays.
+ */
+export function unlockMobileAudio(preloadUrl?: string): void {
+  if (typeof window === 'undefined') return;
+
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => undefined);
+      }
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    }
+  } catch {
+    // ignore WebAudio unlock error
+  }
+
+  try {
+    const audio = getOrCreateAdzanAudio();
+    if (!audio) return;
+
+    if (!isMediaElementUnlocked && !isAdzanAudioPlaying) {
+      audio.volume = 0;
+      audio.src = SILENT_WAV_DATA_URI;
+      const primePromise = audio.play();
+      if (primePromise && typeof primePromise.then === 'function') {
+        void primePromise
+          .then(() => {
+            if (!isAdzanAudioPlaying) {
+              audio.pause();
+              audio.currentTime = 0;
+              audio.volume = 1;
+              isMediaElementUnlocked = true;
+              if (preloadUrl) {
+                audio.src = preloadUrl;
+                audio.load();
+              }
+            }
+          })
+          .catch(() => {
+            audio.volume = 1;
+          });
+      } else {
+        audio.volume = 1;
+      }
+    } else if (preloadUrl && !isAdzanAudioPlaying && audio.getAttribute('data-track-url') !== preloadUrl) {
+      audio.setAttribute('data-track-url', preloadUrl);
+      audio.src = preloadUrl;
+      audio.load();
+    }
+  } catch {
+    // ignore HTMLAudioElement unlock error
+  }
+}
+
+export function initMobileAudioUnlockListener(): () => void {
+  if (typeof window === 'undefined' || unlockListenerInstalled) {
+    return () => undefined;
+  }
+  unlockListenerInstalled = true;
+
+  const handleFirstGesture = () => {
+    unlockMobileAudio();
+    if (isMediaElementUnlocked) {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('touchstart', handleFirstGesture);
+      window.removeEventListener('click', handleFirstGesture);
+    }
+  };
+
+  window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+  window.addEventListener('touchstart', handleFirstGesture, { passive: true });
+  window.addEventListener('click', handleFirstGesture, { passive: true });
+
+  return () => {
+    unlockListenerInstalled = false;
+    window.removeEventListener('pointerdown', handleFirstGesture);
+    window.removeEventListener('touchstart', handleFirstGesture);
+    window.removeEventListener('click', handleFirstGesture);
+  };
 }
 
 function triggerBedukStrike(ctx: AudioContext, startTime: number, accent = 1): void {
@@ -45,7 +158,7 @@ function triggerBedukStrike(ctx: AudioContext, startTime: number, accent = 1): v
 
 export function playBedukPattern(): Promise<void> {
   return new Promise((resolve) => {
-    const ctx = createAudioContext();
+    const ctx = getOrCreateAudioContext();
     if (!ctx) {
       const t = globalThis.setTimeout(resolve, 1200);
       activeBedukTimer.push(t);
@@ -53,7 +166,7 @@ export function playBedukPattern(): Promise<void> {
     }
 
     if (ctx.state === 'suspended') {
-      void ctx.resume();
+      void ctx.resume().catch(() => undefined);
     }
 
     const now = ctx.currentTime + 0.05;
@@ -71,9 +184,8 @@ export function playBedukPattern(): Promise<void> {
     }
 
     const doneTimer = globalThis.setTimeout(() => {
-      void ctx.close().catch(() => undefined);
       resolve();
-    }, 3400);
+    }, 3300);
     activeBedukTimer.push(doneTimer);
   });
 }
@@ -81,7 +193,7 @@ export function playBedukPattern(): Promise<void> {
 export function speakAdzanAnnouncement(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      const t = globalThis.setTimeout(resolve, 1500);
+      const t = globalThis.setTimeout(resolve, 1200);
       activeBedukTimer.push(t);
       return;
     }
@@ -97,7 +209,7 @@ export function speakAdzanAnnouncement(): Promise<void> {
         utterance.voice = idVoice;
       }
       utterance.lang = 'id-ID';
-      utterance.rate = 0.94;
+      utterance.rate = 0.96;
       utterance.pitch = 1.0;
 
       let settled = false;
@@ -112,7 +224,8 @@ export function speakAdzanAnnouncement(): Promise<void> {
       utterance.onerror = finish;
       window.speechSynthesis.speak(utterance);
 
-      const fallbackTimer = globalThis.setTimeout(finish, 6200);
+      // Keep delay well under mobile gesture window & never hang if Android TTS stalls
+      const fallbackTimer = globalThis.setTimeout(finish, 4200);
       activeBedukTimer.push(fallbackTimer);
     } catch {
       resolve();
@@ -122,18 +235,92 @@ export function speakAdzanAnnouncement(): Promise<void> {
 
 export function stopAdzanSequence(): void {
   sequenceCancelled = true;
+  isAdzanAudioPlaying = false;
   for (const id of activeBedukTimer) {
     globalThis.clearTimeout(id);
   }
   activeBedukTimer = [];
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
   }
-  if (activeAudio) {
-    activeAudio.pause();
-    activeAudio.currentTime = 0;
-    activeAudio = null;
+  if (sharedAdzanAudio) {
+    sharedAdzanAudio.onended = null;
+    sharedAdzanAudio.onerror = null;
+    sharedAdzanAudio.pause();
+    sharedAdzanAudio.currentTime = 0;
   }
+}
+
+async function startSharedAdzanPlayback(
+  trackUrl: string,
+  options?: {
+    onPhaseChange?: (phase: AdzanPhase) => void;
+    onEnded?: () => void;
+    onError?: (msg: string) => void;
+    onAutoplayBlocked?: () => void;
+  },
+): Promise<void> {
+  const audio = getOrCreateAdzanAudio();
+  if (!audio) {
+    options?.onPhaseChange?.('idle');
+    options?.onError?.('Perangkat tidak mendukung pemutaran audio.');
+    return;
+  }
+
+  options?.onPhaseChange?.('adzan');
+  isAdzanAudioPlaying = true;
+  audio.volume = 1;
+  audio.setAttribute('data-track-url', trackUrl);
+  audio.src = trackUrl;
+  audio.currentTime = 0;
+  audio.load();
+
+  audio.onended = () => {
+    isAdzanAudioPlaying = false;
+    options?.onPhaseChange?.('idle');
+    options?.onEnded?.();
+  };
+  audio.onerror = () => {
+    isAdzanAudioPlaying = false;
+    options?.onPhaseChange?.('idle');
+    options?.onError?.('Gagal memuat berkas suara adzan. Pastikan unduhan offline selesai.');
+  };
+
+  try {
+    await audio.play();
+    isMediaElementUnlocked = true;
+  } catch (err) {
+    isAdzanAudioPlaying = false;
+    options?.onPhaseChange?.('idle');
+    const name = err instanceof DOMException ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'AbortError') {
+      options?.onAutoplayBlocked?.();
+      options?.onError?.(
+        'Browser HP menahan pemutaran otomatis Adzan. Ketuk tombol "Putar Suara Adzan Sekarang".',
+      );
+    } else {
+      options?.onError?.('Ketuk sekali tombol Putar untuk mengizinkan suara adzan di HP.');
+    }
+  }
+}
+
+export async function playAdzanNowOnly(
+  trackUrl: string,
+  options?: {
+    onPhaseChange?: (phase: AdzanPhase) => void;
+    onEnded?: () => void;
+    onError?: (msg: string) => void;
+    onAutoplayBlocked?: () => void;
+  },
+): Promise<void> {
+  stopAdzanSequence();
+  sequenceCancelled = false;
+  unlockMobileAudio(trackUrl);
+  await startSharedAdzanPlayback(trackUrl, options);
 }
 
 export async function triggerFullAdzanSequence(
@@ -143,11 +330,15 @@ export async function triggerFullAdzanSequence(
     onPhaseChange?: (phase: AdzanPhase) => void;
     onEnded?: () => void;
     onError?: (msg: string) => void;
+    onAutoplayBlocked?: () => void;
   },
 ): Promise<void> {
   stopAdzanSequence();
   sequenceCancelled = false;
   const withBeduk = options?.withBeduk ?? true;
+
+  // Bless singleton AudioContext + HTMLAudioElement synchronously BEFORE any await
+  unlockMobileAudio(trackUrl);
 
   try {
     if (withBeduk) {
@@ -160,30 +351,21 @@ export async function triggerFullAdzanSequence(
       if (sequenceCancelled) return;
     }
 
-    options?.onPhaseChange?.('adzan');
-    const audio = new Audio(trackUrl);
-    activeAudio = audio;
-    audio.onended = () => {
-      activeAudio = null;
-      options?.onPhaseChange?.('idle');
-      options?.onEnded?.();
-    };
-    audio.onerror = () => {
-      activeAudio = null;
-      options?.onPhaseChange?.('idle');
-      options?.onError?.('Gagal memutar berkas audio adzan.');
-    };
-    await audio.play();
+    await startSharedAdzanPlayback(trackUrl, options);
   } catch {
+    isAdzanAudioPlaying = false;
     options?.onPhaseChange?.('idle');
-    options?.onError?.('Klik tombol putar sekali untuk mengizinkan pemutaran audio di browser.');
+    options?.onAutoplayBlocked?.();
+    options?.onError?.('Ketuk tombol putar untuk memutar suara adzan di perangkat Anda.');
   }
 }
 
 export function playSoftReminderChime(): void {
-  const ctx = createAudioContext();
+  const ctx = getOrCreateAudioContext();
   if (!ctx) return;
-  if (ctx.state === 'suspended') void ctx.resume();
+  if (ctx.state === 'suspended') {
+    void ctx.resume().catch(() => undefined);
+  }
 
   const notes = [523.25, 659.25, 783.99];
   const now = ctx.currentTime + 0.02;
@@ -200,18 +382,18 @@ export function playSoftReminderChime(): void {
     osc.start(now + idx * 0.14);
     osc.stop(now + idx * 0.14 + 0.6);
   });
-  window.setTimeout(() => {
-    void ctx.close().catch(() => undefined);
-  }, 1500);
 }
 
 export function speakArabicLesson(arabicText: string, phoneticFallback?: string): void {
   if (typeof window === 'undefined') return;
+  unlockMobileAudio();
   if ('speechSynthesis' in window) {
     window.speechSynthesis.cancel();
     const voices = window.speechSynthesis.getVoices();
     const arVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
-    const utterance = new SpeechSynthesisUtterance(arVoice ? arabicText : phoneticFallback || arabicText);
+    const utterance = new SpeechSynthesisUtterance(
+      arVoice ? arabicText : phoneticFallback || arabicText,
+    );
     if (arVoice) {
       utterance.voice = arVoice;
       utterance.lang = arVoice.lang;
@@ -226,9 +408,11 @@ export function speakArabicLesson(arabicText: string, phoneticFallback?: string)
 }
 
 export function playTasbihTick(completedTarget = false): void {
-  const ctx = createAudioContext();
+  const ctx = getOrCreateAudioContext();
   if (!ctx) return;
-  if (ctx.state === 'suspended') void ctx.resume();
+  if (ctx.state === 'suspended') {
+    void ctx.resume().catch(() => undefined);
+  }
 
   const now = ctx.currentTime + 0.005;
   if (completedTarget) {
@@ -246,7 +430,6 @@ export function playTasbihTick(completedTarget = false): void {
       osc.start(now + idx * 0.08);
       osc.stop(now + idx * 0.08 + 0.5);
     });
-    window.setTimeout(() => void ctx.close().catch(() => undefined), 1000);
     return;
   }
 
@@ -262,6 +445,4 @@ export function playTasbihTick(completedTarget = false): void {
   gain.connect(ctx.destination);
   osc.start(now);
   osc.stop(now + 0.065);
-  window.setTimeout(() => void ctx.close().catch(() => undefined), 200);
 }
-

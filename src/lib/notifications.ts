@@ -28,23 +28,32 @@ export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
   doaSoreTime: '17:00',
 };
 
-export async function requestBrowserNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+export async function requestBrowserNotificationPermission(): Promise<
+  NotificationPermission | 'unsupported'
+> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
   if (Notification.permission === 'granted') {
     return 'granted';
   }
-  const res = await Notification.requestPermission();
-  return res;
+  try {
+    const res = await Notification.requestPermission();
+    return res;
+  } catch {
+    return 'default';
+  }
 }
 
 export async function dispatchIslamicNotification(
   title: string,
   body: string,
   tag?: string,
+  options?: { silent?: boolean },
 ): Promise<boolean> {
-  playSoftReminderChime();
+  if (!options?.silent) {
+    playSoftReminderChime();
+  }
 
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
@@ -62,7 +71,9 @@ export async function dispatchIslamicNotification(
           icon: '/pwa-192x192.png',
           badge: '/pwa-192x192.png',
           tag: tag || 'luthfi-hijrah-reminder',
-        });
+          renotify: true,
+          vibrate: [200, 100, 200],
+        } as NotificationOptions);
         return true;
       }
     }

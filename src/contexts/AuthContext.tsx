@@ -23,12 +23,14 @@ import {
 
 export interface AppUser {
   uid: string;
+  username?: string;
   displayName: string;
   email?: string;
   emailVerified?: boolean;
   photoURL?: string;
   whatsappNumber?: string;
-  loginMethod: 'google' | 'whatsapp';
+  loginMethod: 'google' | 'whatsapp' | 'username';
+  isOwner?: boolean;
   city?: string;
   lastReadSurah?: number;
   lastReadAyah?: number;
@@ -51,7 +53,11 @@ interface AuthContextValue {
   favoriteHadithIds: string[];
   favoriteDoaIds: string[];
   signInWithGoogle: () => Promise<void>;
-  setWhatsAppSession: (user: AppUser, token: string) => void;
+  loginWithUsername: (username: string, password: string) => Promise<void>;
+  claimOwnerUsername: (password: string, displayName?: string) => Promise<void>;
+  registerWithUsername: (username: string, displayName: string, password: string) => Promise<void>;
+  setWhatsAppSession: (user: AppUser) => void;
+  updateUsernameProfile: (username: string, displayName?: string) => Promise<void>;
   updateWhatsAppNumber: (phone: string) => Promise<void>;
   saveLastRead: (surahNumber: number, surahName: string, ayahNumber: number) => Promise<void>;
   toggleFavoriteHadith: (id: string) => Promise<void>;
@@ -61,10 +67,11 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const WA_TOKEN_KEY = 'luthfi_hijrah_wa_token';
+const OFFLINE_PROFILE_KEY = 'luthfi_hijrah_offline_profile';
 const LAST_READ_KEY = 'luthfi_hijrah_last_read';
 const FAV_HADITH_KEY = 'luthfi_hijrah_fav_hadith';
 const FAV_DOA_KEY = 'luthfi_hijrah_fav_doa';
+const CSRF_HEADER = { 'X-Requested-With': 'LuthfiHijrahApp' };
 
 function readLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -73,6 +80,44 @@ function readLocalJson<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function saveOfflineProfile(profile: AppUser | null): void {
+  try {
+    if (!profile) {
+      localStorage.removeItem(OFFLINE_PROFILE_KEY);
+      return;
+    }
+    const safeProfile: AppUser = {
+      uid: profile.uid,
+      username: profile.username,
+      displayName: profile.displayName,
+      email: profile.email,
+      emailVerified: profile.emailVerified,
+      photoURL: profile.photoURL,
+      whatsappNumber: profile.whatsappNumber,
+      loginMethod: profile.loginMethod,
+      isOwner: profile.isOwner,
+      city: profile.city,
+      lastReadSurah: profile.lastReadSurah,
+      lastReadAyah: profile.lastReadAyah,
+      lastReadSurahName: profile.lastReadSurahName,
+    };
+    localStorage.setItem(OFFLINE_PROFILE_KEY, JSON.stringify(safeProfile));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function deriveSafeUsername(seed: string, fallbackUid: string): string {
+  const cleaned = seed
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  if (cleaned.length >= 3) return cleaned;
+  return `user_${fallbackUid.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10)}`;
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -90,6 +135,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     readLocalJson<string[]>(FAV_DOA_KEY, []),
   );
 
+  const applyServerUser = useCallback((serverUser: {
+    uid: string;
+    username?: string;
+    displayName: string;
+    phone?: string;
+    loginMethod: 'username' | 'whatsapp';
+    isOwner?: boolean;
+    city?: string;
+    lastReadSurah?: number;
+    lastReadAyah?: number;
+    lastReadSurahName?: string;
+    favoriteHadithIds?: string[];
+    favoriteDoaIds?: string[];
+  }) => {
+    const nextUser: AppUser = {
+      uid: serverUser.uid,
+      username: serverUser.username,
+      displayName: serverUser.displayName,
+      whatsappNumber: serverUser.phone,
+      loginMethod: serverUser.loginMethod,
+      isOwner: Boolean(serverUser.isOwner),
+      city: serverUser.city,
+      lastReadSurah: serverUser.lastReadSurah,
+      lastReadAyah: serverUser.lastReadAyah,
+      lastReadSurahName: serverUser.lastReadSurahName,
+    };
+    setUser(nextUser);
+    saveOfflineProfile(nextUser);
+
+    if (serverUser.lastReadSurah && serverUser.lastReadAyah) {
+      const progress: LastReadProgress = {
+        surahNumber: serverUser.lastReadSurah,
+        ayahNumber: serverUser.lastReadAyah,
+        surahName: serverUser.lastReadSurahName || `Surah ${serverUser.lastReadSurah}`,
+        updatedAt: new Date().toISOString(),
+      };
+      setLastRead(progress);
+      localStorage.setItem(LAST_READ_KEY, JSON.stringify(progress));
+    }
+    if (Array.isArray(serverUser.favoriteHadithIds)) {
+      setFavoriteHadithIds(serverUser.favoriteHadithIds);
+      localStorage.setItem(FAV_HADITH_KEY, JSON.stringify(serverUser.favoriteHadithIds));
+    }
+    if (Array.isArray(serverUser.favoriteDoaIds)) {
+      setFavoriteDoaIds(serverUser.favoriteDoaIds);
+      localStorage.setItem(FAV_DOA_KEY, JSON.stringify(serverUser.favoriteDoaIds));
+    }
+  }, []);
+
   const syncGoogleProfile = useCallback(async (fbUser: FirebaseUser) => {
     const userRef = doc(db, 'users', fbUser.uid);
     let existingSnap;
@@ -102,12 +196,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const displayName = (fbUser.displayName || fbUser.email?.split('@')[0] || 'Sahabat Hijrah').slice(0, 120);
     const email = (fbUser.email || '').slice(0, 160);
     const photoURL = (fbUser.photoURL || '').slice(0, 512);
+    const suggestedUsername = deriveSafeUsername(email.split('@')[0] || displayName, fbUser.uid);
 
     if (existingSnap && existingSnap.exists()) {
       const data = existingSnap.data();
+      const resolvedUsername =
+        typeof data.username === 'string' && /^[a-z0-9_]{3,32}$/.test(data.username)
+          ? data.username
+          : suggestedUsername;
+
       try {
         await updateDoc(userRef, {
           displayName,
+          username: resolvedUsername,
           photoURL,
           lastLoginAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -127,8 +228,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem(LAST_READ_KEY, JSON.stringify(progress));
       }
 
-      setUser({
+      const nextUser: AppUser = {
         uid: fbUser.uid,
+        username: resolvedUsername,
         displayName,
         email,
         emailVerified: fbUser.emailVerified,
@@ -139,13 +241,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lastReadSurah: typeof data.lastReadSurah === 'number' ? data.lastReadSurah : undefined,
         lastReadAyah: typeof data.lastReadAyah === 'number' ? data.lastReadAyah : undefined,
         lastReadSurahName: typeof data.lastReadSurahName === 'string' ? data.lastReadSurahName : undefined,
-      });
+      };
+      setUser(nextUser);
+      saveOfflineProfile(nextUser);
     } else {
       try {
         await setDoc(userRef, {
           uid: fbUser.uid,
           email,
           displayName,
+          username: suggestedUsername,
           photoURL,
           loginMethod: 'google',
           createdAt: serverTimestamp(),
@@ -156,17 +261,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         handleFirestoreError(err, OperationType.CREATE, `users/${fbUser.uid}`);
       }
 
-      setUser({
+      const nextUser: AppUser = {
         uid: fbUser.uid,
+        username: suggestedUsername,
         displayName,
         email,
         emailVerified: fbUser.emailVerified,
         photoURL,
         loginMethod: 'google',
-      });
+      };
+      setUser(nextUser);
+      saveOfflineProfile(nextUser);
     }
 
-    // Load user favorites from Firestore if present
     const favRef = doc(db, 'users', fbUser.uid, 'preferences', 'favorites');
     try {
       const favSnap = await getDoc(favRef);
@@ -192,82 +299,176 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
       if (fbUser && fbUser.emailVerified) {
-        localStorage.removeItem(WA_TOKEN_KEY);
         try {
           await syncGoogleProfile(fbUser);
         } catch (err) {
           console.error(err);
+          const cached = readLocalJson<AppUser | null>(OFFLINE_PROFILE_KEY, null);
+          if (cached) setUser(cached);
         }
         setAuthReady(true);
         return;
       }
 
-      // Check existing WhatsApp session token if not signed in with Google
-      const waToken = localStorage.getItem(WA_TOKEN_KEY);
-      if (waToken) {
-        try {
-          const resp = await fetch('/api/auth/whatsapp/me', {
-            headers: { Authorization: `Bearer ${waToken}` },
-          });
-          if (resp.ok) {
-            const data = (await resp.json()) as {
-              user: {
-                uid: string;
-                phone: string;
-                displayName: string;
-                city?: string;
-                lastReadSurah?: number;
-                lastReadAyah?: number;
-                lastReadSurahName?: string;
-              };
+      try {
+        const resp = await fetch('/api/auth/session', { credentials: 'include' });
+        if (resp.ok) {
+          const data = (await resp.json()) as {
+            user: {
+              uid: string;
+              username?: string;
+              displayName: string;
+              phone?: string;
+              loginMethod: 'username' | 'whatsapp';
+              city?: string;
+              lastReadSurah?: number;
+              lastReadAyah?: number;
+              lastReadSurahName?: string;
+              favoriteHadithIds?: string[];
+              favoriteDoaIds?: string[];
             };
-            setUser({
-              uid: data.user.uid,
-              displayName: data.user.displayName,
-              whatsappNumber: data.user.phone,
-              loginMethod: 'whatsapp',
-              city: data.user.city,
-              lastReadSurah: data.user.lastReadSurah,
-              lastReadAyah: data.user.lastReadAyah,
-              lastReadSurahName: data.user.lastReadSurahName,
-            });
-            if (data.user.lastReadSurah && data.user.lastReadAyah) {
-              const progress: LastReadProgress = {
-                surahNumber: data.user.lastReadSurah,
-                ayahNumber: data.user.lastReadAyah,
-                surahName: data.user.lastReadSurahName || `Surah ${data.user.lastReadSurah}`,
-                updatedAt: new Date().toISOString(),
-              };
-              setLastRead(progress);
-              localStorage.setItem(LAST_READ_KEY, JSON.stringify(progress));
-            }
-          } else {
-            localStorage.removeItem(WA_TOKEN_KEY);
-            setUser(null);
-          }
-        } catch {
+          };
+          applyServerUser(data.user);
+        } else {
           setUser(null);
+          saveOfflineProfile(null);
         }
-      } else {
-        setUser(null);
+      } catch {
+        // Offline PWA fallback: keep signed-in profile cached locally until explicit logout
+        const cached = readLocalJson<AppUser | null>(OFFLINE_PROFILE_KEY, null);
+        setUser(cached);
       }
       setAuthReady(true);
     });
 
     return unsubscribe;
-  }, [syncGoogleProfile]);
+  }, [applyServerUser, syncGoogleProfile]);
 
   const signInWithGoogle = async () => {
     const result = await signInWithPopup(auth, googleProvider);
     if (result.user) {
-      localStorage.removeItem(WA_TOKEN_KEY);
       await syncGoogleProfile(result.user);
     }
   };
 
-  const setWhatsAppSession = (waUser: AppUser, token: string) => {
-    localStorage.setItem(WA_TOKEN_KEY, token);
+  const loginWithUsername = async (username: string, password: string) => {
+    const resp = await fetch('/api/auth/username/login', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...CSRF_HEADER,
+      },
+      body: JSON.stringify({ username: username.trim().toLowerCase(), password }),
+    });
+    const data = (await resp.json()) as {
+      error?: string;
+      needsOwnerClaim?: boolean;
+      user?: Parameters<typeof applyServerUser>[0];
+    };
+    if (!resp.ok || !data.user) {
+      const err = new Error(data.error || 'Gagal masuk dengan username.') as Error & {
+        needsOwnerClaim?: boolean;
+      };
+      err.needsOwnerClaim = Boolean(data.needsOwnerClaim);
+      throw err;
+    }
+    applyServerUser(data.user);
+  };
+
+  const claimOwnerUsername = async (password: string, displayName?: string) => {
+    const resp = await fetch('/api/auth/owner/claim', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...CSRF_HEADER,
+      },
+      body: JSON.stringify({
+        username: 'touwengs',
+        displayName: displayName || 'Owner Luthfi Hijrah',
+        password,
+      }),
+    });
+    const data = (await resp.json()) as {
+      error?: string;
+      user?: Parameters<typeof applyServerUser>[0];
+    };
+    if (!resp.ok || !data.user) {
+      throw new Error(data.error || 'Gagal mengaktifkan akun Owner TOUWENGS.');
+    }
+    applyServerUser(data.user);
+  };
+
+  const registerWithUsername = async (username: string, displayName: string, password: string) => {
+    const resp = await fetch('/api/auth/username/register', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...CSRF_HEADER,
+      },
+      body: JSON.stringify({ username: username.trim().toLowerCase(), displayName, password }),
+    });
+    const data = (await resp.json()) as {
+      error?: string;
+      user?: Parameters<typeof applyServerUser>[0];
+    };
+    if (!resp.ok || !data.user) {
+      throw new Error(data.error || 'Gagal mendaftar username.');
+    }
+    applyServerUser(data.user);
+  };
+
+  const setWhatsAppSession = (waUser: AppUser) => {
     setUser(waUser);
+    saveOfflineProfile(waUser);
+  };
+
+  const updateUsernameProfile = async (username: string, displayName?: string) => {
+    const cleanUsername = username.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(cleanUsername)) {
+      throw new Error('Username harus 3–32 karakter (hanya huruf kecil, angka, dan _).');
+    }
+    const cleanDisplay = (displayName ?? user?.displayName ?? cleanUsername).trim().slice(0, 120);
+
+    if (firebaseUser && user?.loginMethod === 'google') {
+      const userRef = doc(db, 'users', firebaseUser.uid);
+      try {
+        await updateDoc(userRef, {
+          username: cleanUsername,
+          displayName: cleanDisplay,
+          updatedAt: serverTimestamp(),
+        });
+        setUser((prev) => {
+          if (!prev) return prev;
+          const updated = { ...prev, username: cleanUsername, displayName: cleanDisplay };
+          saveOfflineProfile(updated);
+          return updated;
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+      }
+      return;
+    }
+
+    const resp = await fetch('/api/auth/profile', {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...CSRF_HEADER,
+      },
+      body: JSON.stringify({ username: cleanUsername, displayName: cleanDisplay }),
+    });
+    const data = (await resp.json()) as {
+      error?: string;
+      user?: Parameters<typeof applyServerUser>[0];
+    };
+    if (!resp.ok || !data.user) {
+      throw new Error(data.error || 'Gagal memperbarui username.');
+    }
+    applyServerUser(data.user);
   };
 
   const updateWhatsAppNumber = async (phone: string) => {
@@ -279,7 +480,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           whatsappNumber: cleaned,
           updatedAt: serverTimestamp(),
         });
-        setUser((prev) => (prev ? { ...prev, whatsappNumber: cleaned } : prev));
+        setUser((prev) => {
+          if (!prev) return prev;
+          const updated = { ...prev, whatsappNumber: cleaned };
+          saveOfflineProfile(updated);
+          return updated;
+        });
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
       }
@@ -308,46 +514,61 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
       }
-    } else {
-      const waToken = localStorage.getItem(WA_TOKEN_KEY);
-      if (waToken) {
-        await fetch('/api/auth/whatsapp/progress', {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${waToken}`,
-          },
-          body: JSON.stringify({
-            lastReadSurah: surahNumber,
-            lastReadAyah: ayahNumber,
-            lastReadSurahName: surahName.slice(0, 80),
-          }),
-        }).catch(() => undefined);
-      }
+    } else if (user) {
+      await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...CSRF_HEADER,
+        },
+        body: JSON.stringify({
+          lastReadSurah: surahNumber,
+          lastReadAyah: ayahNumber,
+          lastReadSurahName: surahName.slice(0, 80),
+        }),
+      }).catch(() => undefined);
     }
   };
 
-  const persistFavoritesToFirestore = async (nextHadiths: string[], nextDuas: string[]) => {
-    if (!firebaseUser || user?.loginMethod !== 'google') return;
-    const favRef = doc(db, 'users', firebaseUser.uid, 'preferences', 'favorites');
-    try {
-      const existingFav = await getDoc(favRef);
-      if (existingFav.exists()) {
-        await updateDoc(favRef, {
-          favoriteHadithIds: nextHadiths.slice(0, 200),
-          favoriteDoaIds: nextDuas.slice(0, 200),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(favRef, {
-          uid: firebaseUser.uid,
-          favoriteHadithIds: nextHadiths.slice(0, 200),
-          favoriteDoaIds: nextDuas.slice(0, 200),
-          updatedAt: serverTimestamp(),
-        });
+  const persistFavorites = async (nextHadiths: string[], nextDuas: string[]) => {
+    if (firebaseUser && user?.loginMethod === 'google') {
+      const favRef = doc(db, 'users', firebaseUser.uid, 'preferences', 'favorites');
+      try {
+        const existingFav = await getDoc(favRef);
+        if (existingFav.exists()) {
+          await updateDoc(favRef, {
+            favoriteHadithIds: nextHadiths.slice(0, 200),
+            favoriteDoaIds: nextDuas.slice(0, 200),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(favRef, {
+            uid: firebaseUser.uid,
+            favoriteHadithIds: nextHadiths.slice(0, 200),
+            favoriteDoaIds: nextDuas.slice(0, 200),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUser.uid}/preferences/favorites`);
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUser.uid}/preferences/favorites`);
+      return;
+    }
+
+    if (user) {
+      await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...CSRF_HEADER,
+        },
+        body: JSON.stringify({
+          favoriteHadithIds: nextHadiths.slice(0, 200),
+          favoriteDoaIds: nextDuas.slice(0, 200),
+        }),
+      }).catch(() => undefined);
     }
   };
 
@@ -357,7 +578,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       : [...favoriteHadithIds, id].slice(0, 200);
     setFavoriteHadithIds(next);
     localStorage.setItem(FAV_HADITH_KEY, JSON.stringify(next));
-    await persistFavoritesToFirestore(next, favoriteDoaIds);
+    await persistFavorites(next, favoriteDoaIds);
   };
 
   const toggleFavoriteDoa = async (id: string) => {
@@ -366,11 +587,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       : [...favoriteDoaIds, id].slice(0, 200);
     setFavoriteDoaIds(next);
     localStorage.setItem(FAV_DOA_KEY, JSON.stringify(next));
-    await persistFavoritesToFirestore(favoriteHadithIds, next);
+    await persistFavorites(favoriteHadithIds, next);
   };
 
   const logout = async () => {
-    localStorage.removeItem(WA_TOKEN_KEY);
+    saveOfflineProfile(null);
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: CSRF_HEADER,
+    }).catch(() => undefined);
     if (auth.currentUser) {
       await signOut(auth);
     }
@@ -379,9 +605,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const isOwner = Boolean(
-    user?.loginMethod === 'google' &&
+    (user?.loginMethod === 'google' &&
       user.email === OWNER_EMAIL &&
-      user.emailVerified === true,
+      user.emailVerified === true) ||
+      (user?.loginMethod === 'username' &&
+        user.username?.toLowerCase() === 'touwengs' &&
+        user.isOwner === true),
   );
 
   return (
@@ -395,7 +624,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         favoriteHadithIds,
         favoriteDoaIds,
         signInWithGoogle,
+        loginWithUsername,
+        claimOwnerUsername,
+        registerWithUsername,
         setWhatsAppSession,
+        updateUsernameProfile,
         updateWhatsAppNumber,
         saveLastRead,
         toggleFavoriteHadith,
