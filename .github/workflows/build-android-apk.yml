@@ -59,8 +59,8 @@ jobs:
             }
             fs.writeFileSync(p, xml);
           '
-          node scripts/inject-android-widgets.mjs
           npx cap sync android
+          node scripts/inject-android-widgets.mjs
 
       - name: Build Debug APK with Gradle
         working-directory: android

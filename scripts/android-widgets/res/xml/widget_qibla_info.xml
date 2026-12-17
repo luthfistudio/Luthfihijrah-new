@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/widget_qibla"
-    android:minHeight="100dp"
-    android:minWidth="250dp"
+    android:minHeight="95dp"
+    android:minResizeHeight="80dp"
+    android:minResizeWidth="160dp"
+    android:minWidth="220dp"
+    android:previewLayout="@layout/widget_qibla"
     android:resizeMode="horizontal|vertical"
     android:targetCellHeight="2"
     android:targetCellWidth="4"
