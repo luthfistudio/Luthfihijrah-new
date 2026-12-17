@@ -7,17 +7,20 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  Languages,
   Maximize2,
   Minimize2,
-  PanelRight,
   Pause,
   Play,
+  RotateCw,
   Search,
   Square,
+  Type,
   Volume2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { QURAN_SURAHS, type SurahMeta } from '../data/quranMeta';
+import { toQuranicSukun } from '../lib/arabicFormat';
 import {
   fetchSurahFromNetwork,
   getCachedSurahNumbers,
@@ -71,12 +74,18 @@ export const QuranReaderPanel: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [fontScale, setFontScale] = useState<'normal' | 'large' | 'xlarge'>('large');
   const [readerMode, setReaderMode] = useState<'mushaf' | 'terjemah'>('mushaf');
-  const [activeMushafAyah, setActiveMushafAyah] = useState<QuranAyah | null>(null);
 
-  // Landscape & Fullscreen reading mode
+  // Direct inline toggles for Bacaan Latin Indonesia & Artinya
+  const [showLatin, setShowLatin] = useState(false);
+  const [showMeaning, setShowMeaning] = useState(false);
+
+  // Landscape & Fullscreen reading mode (wide layout + automatic 90deg CSS rotation if OS stays portrait)
   const [landscapeMode, setLandscapeMode] = useState(false);
-  const [showLandscapeInspector, setShowLandscapeInspector] = useState(true);
-  const [isViewportLandscape, setIsViewportLandscape] = useState(false);
+  const [rotateForce, setRotateForce] = useState<'auto' | 'rotated' | 'normal'>('auto');
+  const [windowSize, setWindowSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 390,
+    height: typeof window !== 'undefined' ? window.innerHeight : 844,
+  }));
 
   // Offline download state
   const [cachedSurahs, setCachedSurahs] = useState<number[]>([]);
@@ -104,16 +113,30 @@ export const QuranReaderPanel: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(orientation: landscape)');
-    const sync = () => setIsViewportLandscape(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
+    if (typeof window === 'undefined') return;
+    const syncSize = () => {
+      setWindowSize({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    };
+    syncSize();
+    window.addEventListener('resize', syncSize);
+    window.addEventListener('orientationchange', syncSize);
+    return () => {
+      window.removeEventListener('resize', syncSize);
+      window.removeEventListener('orientationchange', syncSize);
+    };
   }, []);
+
+  const isViewportLandscape = windowSize.width > windowSize.height;
+  const shouldRotate90 =
+    landscapeMode &&
+    (rotateForce === 'rotated' || (rotateForce === 'auto' && !isViewportLandscape));
 
   const exitLandscapeMode = useCallback(() => {
     setLandscapeMode(false);
+    setRotateForce('auto');
     try {
       const orientationObj = window.screen?.orientation as
         | (ScreenOrientation & { unlock?: () => void })
@@ -132,13 +155,14 @@ export const QuranReaderPanel: React.FC = () => {
   }, []);
 
   const enterLandscapeMode = useCallback(async () => {
+    setRotateForce('auto');
     setLandscapeMode(true);
     try {
       if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
       }
     } catch {
-      // fullscreen may be restricted in iframe/iOS; overlay still opens
+      // fullscreen may be restricted in iframe/iOS; wide rotated overlay still opens
     }
     try {
       const orientationObj = window.screen?.orientation as
@@ -148,7 +172,7 @@ export const QuranReaderPanel: React.FC = () => {
         await orientationObj.lock('landscape');
       }
     } catch {
-      // orientation lock is optional and restricted on some browsers
+      // if OS blocks orientation lock, shouldRotate90 automatically rotates 90deg to wide landscape
     }
   }, []);
 
@@ -260,19 +284,12 @@ export const QuranReaderPanel: React.FC = () => {
       stopAllAudio();
       setSelectedSurah(surah);
       setTargetScrollAyah(scrollToAyah || null);
-      setActiveMushafAyah(null);
       setErrorMsg('');
 
       // 1. Offline-first IndexedDB / localStorage cache
       const offlineAyahs = await getSurahOffline(surah.number);
       if (offlineAyahs && offlineAyahs.length > 0) {
         setAyahs(offlineAyahs);
-        if (scrollToAyah) {
-          const found = offlineAyahs.find((a) => a.nomorAyat === scrollToAyah);
-          if (found) setActiveMushafAyah(found);
-        } else {
-          setActiveMushafAyah(offlineAyahs[0]);
-        }
         return;
       }
 
@@ -285,7 +302,6 @@ export const QuranReaderPanel: React.FC = () => {
         const afterCore = await getSurahOffline(surah.number);
         if (afterCore && afterCore.length > 0) {
           setAyahs(afterCore);
-          setActiveMushafAyah(afterCore[0]);
           setLoading(false);
           return;
         }
@@ -294,16 +310,15 @@ export const QuranReaderPanel: React.FC = () => {
         const fromNet = await fetchSurahFromNetwork(surah.number);
         if (fromNet && fromNet.length > 0) {
           setAyahs(fromNet);
-          setActiveMushafAyah(
-            (scrollToAyah && fromNet.find((a) => a.nomorAyat === scrollToAyah)) || fromNet[0],
-          );
           await saveSurahOffline(surah.number, fromNet);
           setCachedSurahs(await getCachedSurahNumbers());
           setLoading(false);
           return;
         }
 
-        setErrorMsg('Mode offline aktif dan surah ini belum tersimpan. Hubungkan internet atau tekan "Unduh 114 Surah Offline".');
+        setErrorMsg(
+          'Mode offline aktif dan surah ini belum tersimpan. Hubungkan internet atau tekan "Unduh 114 Surah Offline".',
+        );
       } catch {
         setErrorMsg('Mode offline aktif dan surah ini belum tersimpan di perangkat.');
       } finally {
@@ -321,7 +336,7 @@ export const QuranReaderPanel: React.FC = () => {
         setTargetScrollAyah(null);
       }
     }
-  }, [ayahs, targetScrollAyah, readerMode]);
+  }, [ayahs, targetScrollAyah, readerMode, showLatin, showMeaning]);
 
   const playAyahAtIndex = useCallback(
     async (index: number, continueAfter: boolean) => {
@@ -349,7 +364,6 @@ export const QuranReaderPanel: React.FC = () => {
         const audio = new Audio(audioSrc);
         audioRef.current = audio;
         setPlayingAyah(ayah.nomorAyat);
-        setActiveMushafAyah(ayah);
 
         const el = document.getElementById(`ayah-${ayah.nomorAyat}`);
         if (el && continueAfter) {
@@ -454,7 +468,9 @@ export const QuranReaderPanel: React.FC = () => {
       };
       audio.onerror = () => {
         setFullSurahStatus('idle');
-        setFullAudioError('Audio penuh membutuhkan koneksi internet. Gunakan mode baca offline kapan saja.');
+        setFullAudioError(
+          'Audio penuh membutuhkan koneksi internet. Gunakan mode baca offline kapan saja.',
+        );
       };
 
       await audio.play();
@@ -471,7 +487,15 @@ export const QuranReaderPanel: React.FC = () => {
     setFullSurahCurrent(value);
   };
 
-  // Generous Arabic sizing & spacious line heights so harakat never touch vertically
+  const handleSwitchMode = (nextMode: 'mushaf' | 'terjemah') => {
+    setReaderMode(nextMode);
+    if (nextMode === 'terjemah' && !showLatin && !showMeaning) {
+      setShowLatin(true);
+      setShowMeaning(true);
+    }
+  };
+
+  // Generous Arabic sizing & spacious line heights so harakat & Quranic sukun never touch
   const mushafArabicClass =
     fontScale === 'xlarge'
       ? 'text-[1.95rem] sm:text-[2.45rem] leading-[3.0]'
@@ -487,82 +511,43 @@ export const QuranReaderPanel: React.FC = () => {
         : 'text-xl sm:text-2xl leading-[2.7]';
 
   if (selectedSurah) {
-    const isLandscapeSpread = landscapeMode || isViewportLandscape;
+    const isWideMode = landscapeMode || isViewportLandscape;
+    const showInlineDetailsInMushaf = showLatin || showMeaning;
 
-    const inspectorActions = activeMushafAyah ? (
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold text-emerald-900">
-            QS. {selectedSurah.nameLatin} : Ayat {activeMushafAyah.nomorAyat}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handlePlayAyah(activeMushafAyah)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-900/15 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors cursor-pointer"
-            >
-              {playingAyah === activeMushafAyah.nomorAyat ? (
-                <>
-                  <Square className="h-3 w-3 fill-current" />
-                  <span>Henti</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-3 w-3" />
-                  <span>Dengar</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void saveLastRead(
-                  selectedSurah.number,
-                  selectedSurah.nameLatin,
-                  activeMushafAyah.nomorAyat,
-                )
-              }
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                lastRead?.surahNumber === selectedSurah.number &&
-                lastRead?.ayahNumber === activeMushafAyah.nomorAyat
-                  ? 'bg-[#044E3B] text-amber-200'
-                  : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50'
-              }`}
-            >
-              <BookmarkCheck className="h-3.5 w-3.5" />
-              <span>Tandai</span>
-            </button>
-          </div>
-        </div>
-        {activeMushafAyah.teksLatin && (
-          <p className="text-xs font-semibold text-amber-800 leading-relaxed">
-            {activeMushafAyah.teksLatin}
-          </p>
-        )}
-        <p className="text-xs sm:text-sm text-emerald-950/90 leading-relaxed">
-          {activeMushafAyah.teksIndonesia}
-        </p>
-      </div>
-    ) : null;
+    const landscapeWrapperStyle: React.CSSProperties | undefined = shouldRotate90
+      ? {
+          width: '100dvh',
+          height: '100dvw',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%) rotate(90deg)',
+          transformOrigin: 'center center',
+        }
+      : undefined;
 
     return (
       <div
+        style={landscapeWrapperStyle}
         className={
           landscapeMode
-            ? 'fixed inset-0 z-50 overflow-y-auto bg-[#F4EBD7] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-6'
+            ? `fixed z-50 overflow-y-auto overflow-x-hidden bg-[#F4EBD7] ${
+                shouldRotate90
+                  ? 'px-4 py-3'
+                  : 'inset-0 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] py-3'
+              }`
             : 'space-y-5'
         }
       >
-        <div className={landscapeMode ? 'mx-auto max-w-7xl space-y-4 pt-2' : 'space-y-5'}>
-          {/* Top Control Bar (Compact Single-Row in Landscape Fullscreen) */}
+        <div className={isWideMode ? 'w-full max-w-none space-y-3' : 'space-y-5'}>
+          {/* Top Control Bar */}
           <div
-            className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border border-emerald-900/15 bg-[#044E3B] text-white ${
+            className={`flex flex-wrap items-center justify-between gap-2.5 border border-emerald-900/15 bg-[#044E3B] text-white ${
               landscapeMode
-                ? 'sticky top-2 z-30 rounded-2xl px-4 py-2.5 shadow-lg'
+                ? 'sticky top-0 z-30 rounded-2xl px-3.5 py-2.5 shadow-md'
                 : 'rounded-2xl p-4 sm:p-5'
             }`}
           >
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => {
@@ -577,13 +562,16 @@ export const QuranReaderPanel: React.FC = () => {
               </button>
               <div className="min-w-0">
                 <p className="text-[11px] text-amber-300 truncate">
-                  Surah ke-{selectedSurah.number} · {selectedSurah.revelationType} ·{' '}
+                  QS. {selectedSurah.number} · {selectedSurah.revelationType} ·{' '}
                   {selectedSurah.ayatCount} Ayat
+                  {lastRead?.surahNumber === selectedSurah.number
+                    ? ` · Ditandai Ayat ${lastRead.ayahNumber}`
+                    : ''}
                 </p>
                 <div className="flex flex-wrap items-baseline gap-2">
                   <h2
                     className={`font-display font-bold text-white ${
-                      landscapeMode ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+                      landscapeMode ? 'text-xl' : 'text-2xl sm:text-3xl'
                     }`}
                   >
                     {selectedSurah.nameLatin}
@@ -593,12 +581,13 @@ export const QuranReaderPanel: React.FC = () => {
               </div>
             </div>
 
-            {/* Mode, Font Size & Landscape Toggle Switcher */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Mode, Latin, Arti, Font Size & Wide Landscape Controls */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Mode: Mushaf vs Per Ayat */}
               <div className="flex items-center gap-1 rounded-xl bg-emerald-950/60 p-1">
                 <button
                   type="button"
-                  onClick={() => setReaderMode('mushaf')}
+                  onClick={() => handleSwitchMode('mushaf')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     readerMode === 'mushaf'
                       ? 'bg-amber-400 text-emerald-950'
@@ -610,7 +599,7 @@ export const QuranReaderPanel: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReaderMode('terjemah')}
+                  onClick={() => handleSwitchMode('terjemah')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     readerMode === 'terjemah'
                       ? 'bg-amber-400 text-emerald-950'
@@ -618,10 +607,41 @@ export const QuranReaderPanel: React.FC = () => {
                   }`}
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  <span>Per Ayat &amp; Arti</span>
+                  <span>Per Ayat</span>
                 </button>
               </div>
 
+              {/* Independent Latin Indonesia & Arti Indonesia toggles */}
+              <div className="flex items-center gap-1 rounded-xl bg-emerald-950/60 p-1">
+                <button
+                  type="button"
+                  aria-pressed={showLatin}
+                  onClick={() => setShowLatin((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    showLatin
+                      ? 'bg-amber-400 text-emerald-950'
+                      : 'text-emerald-100/80 hover:text-white'
+                  }`}
+                >
+                  <Type className="h-3.5 w-3.5" />
+                  <span>Latin</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showMeaning}
+                  onClick={() => setShowMeaning((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    showMeaning
+                      ? 'bg-amber-400 text-emerald-950'
+                      : 'text-emerald-100/80 hover:text-white'
+                  }`}
+                >
+                  <Languages className="h-3.5 w-3.5" />
+                  <span>Arti</span>
+                </button>
+              </div>
+
+              {/* Font Scale */}
               <div className="flex items-center gap-1 rounded-xl bg-emerald-950/60 p-1">
                 {(
                   [
@@ -645,21 +665,29 @@ export const QuranReaderPanel: React.FC = () => {
                 ))}
               </div>
 
-              {isLandscapeSpread && readerMode === 'mushaf' && (
+              {/* Manual 90° rotate helper while in Landscape mode */}
+              {landscapeMode && (
                 <button
                   type="button"
-                  onClick={() => setShowLandscapeInspector((prev) => !prev)}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    showLandscapeInspector
-                      ? 'border-amber-300/45 bg-amber-400 text-emerald-950'
+                  onClick={() =>
+                    setRotateForce((prev) => {
+                      if (prev === 'auto') return shouldRotate90 ? 'normal' : 'rotated';
+                      return prev === 'rotated' ? 'normal' : 'rotated';
+                    })
+                  }
+                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    shouldRotate90
+                      ? 'border-amber-300/60 bg-amber-400 text-emerald-950'
                       : 'border-emerald-700 bg-emerald-950/60 text-emerald-100 hover:text-white'
                   }`}
+                  title="Putar tampilan layar 90 derajat secara manual"
                 >
-                  <PanelRight className="h-3.5 w-3.5" />
-                  <span>{showLandscapeInspector ? 'Tutup Arti' : 'Buka Arti'}</span>
+                  <RotateCw className="h-3.5 w-3.5" />
+                  <span>Putar 90°</span>
                 </button>
               )}
 
+              {/* Mode Lanskap Button */}
               <button
                 type="button"
                 onClick={() => {
@@ -669,7 +697,7 @@ export const QuranReaderPanel: React.FC = () => {
                     void enterLandscapeMode();
                   }
                 }}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   landscapeMode
                     ? 'bg-amber-400 text-emerald-950 hover:bg-amber-300'
                     : 'border border-amber-300/45 bg-emerald-950/65 text-amber-200 hover:bg-emerald-900'
@@ -690,18 +718,16 @@ export const QuranReaderPanel: React.FC = () => {
             </div>
           </div>
 
-          {landscapeMode && !isViewportLandscape && (
-            <p className="rounded-xl border border-amber-600/30 bg-[#FCF9F0] px-4 py-2 text-xs text-emerald-950 text-center">
-              Layar penuh aktif. Putar HP Anda ke posisi mendatar (landscape) untuk membaca Mushaf selebar layar penuh.
-            </p>
-          )}
-
-          {/* Murottal Audio Bar */}
-          <div className="rounded-2xl border border-amber-500/30 bg-white p-3.5 sm:p-4 space-y-3">
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+          {/* Compact Murottal Audio Bar */}
+          <div
+            className={`rounded-2xl border border-amber-500/30 bg-white space-y-2.5 ${
+              landscapeMode ? 'px-3.5 py-2.5' : 'p-3.5 sm:p-4'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-800">
                 <Volume2 className="h-4 w-4 shrink-0" />
-                <span>Murottal Surah {selectedSurah.nameLatin} (Full Surah &amp; Beruntun)</span>
+                <span>Murottal QS. {selectedSurah.nameLatin} ({ayahs.length || selectedSurah.ayatCount} Ayat)</span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -715,7 +741,7 @@ export const QuranReaderPanel: React.FC = () => {
                       void handleToggleFullSurah(nextId);
                     }
                   }}
-                  className="min-h-[38px] rounded-xl border border-emerald-900/15 bg-[#FBF9F2] px-3 py-1.5 text-xs font-semibold text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                  className="min-h-[36px] rounded-xl border border-emerald-900/15 bg-[#FBF9F2] px-3 py-1 text-xs font-semibold text-emerald-950 focus:border-emerald-700 focus:outline-none"
                 >
                   {QURAN_QARI_OPTIONS.map((q) => (
                     <option key={q.id} value={q.id}>
@@ -728,7 +754,7 @@ export const QuranReaderPanel: React.FC = () => {
                   type="button"
                   onClick={() => void handleToggleFullSurah()}
                   disabled={fullSurahStatus === 'loading'}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#044E3B] px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#044E3B] px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {fullSurahStatus === 'playing' ? (
                     <>
@@ -754,7 +780,7 @@ export const QuranReaderPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={stopFullSurahAudio}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
                   >
                     <Square className="h-3 w-3 fill-current" />
                     <span>Stop</span>
@@ -765,7 +791,7 @@ export const QuranReaderPanel: React.FC = () => {
                   type="button"
                   onClick={() => void handleToggleSequentialAyah()}
                   disabled={ayahs.length === 0}
-                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     sequentialMode
                       ? 'border-amber-500 bg-amber-500 text-emerald-950'
                       : 'border-emerald-900/15 bg-white text-emerald-950 hover:bg-emerald-50'
@@ -787,7 +813,7 @@ export const QuranReaderPanel: React.FC = () => {
             </div>
 
             {fullSurahStatus !== 'idle' && (
-              <div className="rounded-xl border border-emerald-900/10 bg-[#FBF9F2] p-3 space-y-1.5">
+              <div className="rounded-xl border border-emerald-900/10 bg-[#FBF9F2] p-2.5 space-y-1.5">
                 <div className="flex items-center justify-between text-xs text-emerald-900/80">
                   <span className="font-semibold">Memutar QS. {selectedSurah.nameLatin}</span>
                   <span className="font-mono tabular-nums">
@@ -821,56 +847,48 @@ export const QuranReaderPanel: React.FC = () => {
             </div>
           )}
 
-          {/* MUSHAF MODE: Classic Al-Qur'an Page Frame (Side-by-Side Book Spread in Landscape) */}
+          {/* MUSHAF MODE: Full-width Warm Mushaf Frame (Zero bottom popup, shows ALL ayahs, inline Latin/Arti when toggled) */}
           {!loading && !errorMsg && ayahs.length > 0 && readerMode === 'mushaf' && (
-            <div
-              className={
-                isLandscapeSpread && showLandscapeInspector && activeMushafAyah
-                  ? 'grid grid-cols-1 gap-4 sm:grid-cols-12 sm:items-start'
-                  : 'space-y-4'
-              }
-            >
-              {/* Side Translation Inspector in Landscape (Left Side so Arabic Mushaf has right-hand prominence) */}
-              {isLandscapeSpread && showLandscapeInspector && inspectorActions && (
-                <aside className="sm:col-span-4 sm:sticky sm:top-16 rounded-2xl border border-amber-500/45 bg-white/95 p-4 shadow-md">
-                  {inspectorActions}
-                </aside>
-              )}
-
+            <div className="w-full rounded-[26px] border-2 border-amber-700/35 bg-[#FBF6EA] p-2 sm:p-4 shadow-md">
               <div
-                className={
-                  isLandscapeSpread && showLandscapeInspector && activeMushafAyah
-                    ? 'sm:col-span-8'
-                    : ''
-                }
+                className={`rounded-[20px] border border-amber-600/30 bg-[#FCF9F0] ${
+                  isWideMode ? 'px-5 py-5' : 'px-4 py-6 sm:px-8 sm:py-8'
+                }`}
               >
-                <div className="rounded-[28px] border-2 border-amber-700/35 bg-[#FBF6EA] p-2 sm:p-4 shadow-md">
-                  <div className="rounded-[22px] border border-amber-600/30 bg-[#FCF9F0] px-4 py-6 sm:px-8 sm:py-8">
-                    {/* Ornate Traditional Mushaf Surah Title Plaque */}
-                    <div className="relative mx-auto mb-6 max-w-2xl rounded-2xl border-2 border-amber-600/45 bg-gradient-to-r from-[#033A2C] via-[#044E3B] to-[#033A2C] px-6 py-4 text-center text-white shadow-sm">
-                      <div className="flex items-center justify-between gap-4 text-xs text-amber-200/90">
-                        <span>{selectedSurah.revelationType}</span>
-                        <span className="font-arabic text-2xl sm:text-3xl text-amber-200 leading-normal" lang="ar">
-                          سُورَةُ {selectedSurah.nameArabic}
-                        </span>
-                        <span>{selectedSurah.ayatCount} Ayat</span>
-                      </div>
-                      <p className="mt-1 text-[11px] text-emerald-100/80">
-                        QS. {selectedSurah.nameLatin} · {selectedSurah.arti}
-                      </p>
-                    </div>
+                {/* Ornate Traditional Mushaf Surah Title Plaque */}
+                <div
+                  className={`relative mx-auto mb-5 rounded-2xl border-2 border-amber-600/45 bg-gradient-to-r from-[#033A2C] via-[#044E3B] to-[#033A2C] px-6 py-3.5 text-center text-white shadow-sm ${
+                    isWideMode ? 'max-w-none' : 'max-w-2xl'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-4 text-xs text-amber-200/90">
+                    <span>{selectedSurah.revelationType}</span>
+                    <span className="font-arabic text-2xl sm:text-3xl text-amber-200 leading-normal" lang="ar">
+                      {toQuranicSukun(`سُورَةُ ${selectedSurah.nameArabic}`)}
+                    </span>
+                    <span>{selectedSurah.ayatCount} Ayat</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-emerald-100/80">
+                    QS. {selectedSurah.nameLatin} · {selectedSurah.arti}
+                  </p>
+                </div>
 
-                    {/* Bismillah */}
-                    {selectedSurah.number !== 1 && selectedSurah.number !== 9 && (
-                      <p
-                        className="mb-8 text-center font-arabic text-2xl sm:text-4xl text-emerald-950 leading-[2.6]"
-                        lang="ar"
-                      >
-                        بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-                      </p>
-                    )}
+                {/* Bismillah with Quranic Sukun */}
+                {selectedSurah.number !== 1 && selectedSurah.number !== 9 && (
+                  <p
+                    className="mb-6 text-center font-arabic text-2xl sm:text-4xl text-emerald-950 leading-[2.6]"
+                    lang="ar"
+                  >
+                    {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
+                  </p>
+                )}
 
-                    {/* Continuous Traditional Mushaf RTL Text with Rosette Ayah Markers */}
+                {!showInlineDetailsInMushaf ? (
+                  <>
+                    <p className="mb-4 text-center text-[11px] text-emerald-900/60">
+                      Ketuk ayat untuk mendengarkan suara, atau ketuk nomor ayat ﴿١﴾ untuk menandai terakhir dibaca. Aktifkan tombol <span className="font-semibold text-emerald-900">Latin</span> / <span className="font-semibold text-emerald-900">Arti</span> di atas bila ingin menampilkan bacaan Latin &amp; terjemahan.
+                    </p>
+                    {/* Pure Flowing Mushaf RTL Text with ALL Ayahs */}
                     <div
                       dir="rtl"
                       lang="ar"
@@ -880,49 +898,155 @@ export const QuranReaderPanel: React.FC = () => {
                         const isMarked =
                           lastRead?.surahNumber === selectedSurah.number &&
                           lastRead?.ayahNumber === ayah.nomorAyat;
-                        const isSelected = activeMushafAyah?.nomorAyat === ayah.nomorAyat;
                         const isPlaying = playingAyah === ayah.nomorAyat;
 
                         return (
                           <span
                             key={ayah.nomorAyat}
                             id={`ayah-${ayah.nomorAyat}`}
-                            onClick={() => setActiveMushafAyah(ayah)}
-                            className={`inline cursor-pointer rounded-lg px-1 transition-colors ${
+                            className={`inline rounded-lg px-1 transition-colors ${
                               isPlaying
                                 ? 'bg-amber-300/45 text-emerald-950'
                                 : isMarked
                                   ? 'bg-emerald-200/55 text-emerald-950'
-                                  : isSelected
-                                    ? 'bg-amber-200/35'
-                                    : 'hover:bg-amber-200/20'
+                                  : 'hover:bg-amber-200/20'
                             }`}
                           >
-                            {ayah.teksArab}{' '}
                             <span
-                              title={`Ayat ${ayah.nomorAyat}`}
-                              className={`mx-1.5 inline-flex h-8 min-w-[2rem] items-center justify-center rounded-full border px-1.5 align-middle font-arabic text-base font-bold leading-none ${
+                              onClick={() => void handlePlayAyah(ayah)}
+                              className="cursor-pointer"
+                              title={`Dengar Ayat ${ayah.nomorAyat}`}
+                            >
+                              {toQuranicSukun(ayah.teksArab)}
+                            </span>{' '}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void saveLastRead(
+                                  selectedSurah.number,
+                                  selectedSurah.nameLatin,
+                                  ayah.nomorAyat,
+                                )
+                              }
+                              title={`Tandai Ayat ${ayah.nomorAyat} terakhir dibaca`}
+                              className={`mx-1.5 inline-flex h-8 min-w-[2rem] items-center justify-center rounded-full border px-1.5 align-middle font-arabic text-base font-bold leading-none transition-colors cursor-pointer ${
                                 isMarked
                                   ? 'border-emerald-800 bg-emerald-900 text-amber-200'
-                                  : 'border-amber-700/55 bg-amber-100/70 text-emerald-950'
+                                  : 'border-amber-700/55 bg-amber-100/70 text-emerald-950 hover:bg-amber-200'
                               }`}
                             >
                               ﴿{toArabicDigits(ayah.nomorAyat)}﴾
-                            </span>{' '}
+                            </button>{' '}
                           </span>
                         );
                       })}
                     </div>
-                  </div>
-                </div>
-              </div>
+                  </>
+                ) : (
+                  /* Mushaf Parchment with Inline Latin Indonesia &/or Arti Indonesia for ALL Ayahs */
+                  <div className="divide-y divide-amber-700/20">
+                    {ayahs.map((ayah) => {
+                      const isMarked =
+                        lastRead?.surahNumber === selectedSurah.number &&
+                        lastRead?.ayahNumber === ayah.nomorAyat;
+                      const isPlaying = playingAyah === ayah.nomorAyat;
 
-              {/* Portrait Mode Bottom Inspector Bar */}
-              {!isLandscapeSpread && inspectorActions && (
-                <div className="sticky bottom-20 md:bottom-4 z-20 rounded-2xl border border-amber-500/45 bg-white/95 p-4 sm:p-5 shadow-xl backdrop-blur-md">
-                  {inspectorActions}
-                </div>
-              )}
+                      return (
+                        <div
+                          key={ayah.nomorAyat}
+                          id={`ayah-${ayah.nomorAyat}`}
+                          className={`py-5 first:pt-2 last:pb-2 rounded-xl transition-colors ${
+                            isPlaying
+                              ? 'bg-amber-200/35 px-3'
+                              : isMarked
+                                ? 'bg-emerald-100/55 px-3'
+                                : ''
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <span className="font-mono text-xs font-bold text-emerald-900">
+                              Ayat {ayah.nomorAyat}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void handlePlayAyah(ayah)}
+                                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                                  isPlaying
+                                    ? 'bg-amber-500 text-emerald-950'
+                                    : 'border border-amber-700/25 bg-white/80 text-emerald-950 hover:bg-emerald-900 hover:text-white'
+                                }`}
+                              >
+                                {isPlaying ? (
+                                  <>
+                                    <Square className="h-3 w-3 fill-current" />
+                                    <span>Henti</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="h-3 w-3" />
+                                    <span>Dengar</span>
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void saveLastRead(
+                                    selectedSurah.number,
+                                    selectedSurah.nameLatin,
+                                    ayah.nomorAyat,
+                                  )
+                                }
+                                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                                  isMarked
+                                    ? 'bg-[#044E3B] text-amber-200'
+                                    : 'border border-amber-700/25 bg-white/80 text-emerald-900 hover:bg-emerald-50'
+                                }`}
+                              >
+                                {isMarked ? (
+                                  <>
+                                    <BookmarkCheck className="h-3.5 w-3.5" />
+                                    <span>Ditandai</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Bookmark className="h-3.5 w-3.5" />
+                                    <span>Tandai</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          <p
+                            dir="rtl"
+                            lang="ar"
+                            className={`font-arabic text-right text-emerald-950 ${ayahCardArabicClass}`}
+                          >
+                            {toQuranicSukun(ayah.teksArab)}{' '}
+                            <span className="mx-1 inline-flex h-8 min-w-[2rem] items-center justify-center rounded-full border border-amber-700/50 bg-amber-100/70 px-1.5 align-middle font-arabic text-base font-bold leading-none text-emerald-950">
+                              ﴿{toArabicDigits(ayah.nomorAyat)}﴾
+                            </span>
+                          </p>
+
+                          {showLatin && ayah.teksLatin && (
+                            <p className="mt-4 text-sm font-semibold text-amber-800 leading-relaxed">
+                              {ayah.teksLatin}
+                            </p>
+                          )}
+
+                          {showMeaning && (
+                            <p className="mt-2 text-sm text-emerald-950/90 leading-relaxed">
+                              {ayah.teksIndonesia}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -930,18 +1054,14 @@ export const QuranReaderPanel: React.FC = () => {
           {!loading && !errorMsg && ayahs.length > 0 && readerMode === 'terjemah' && (
             <div className="space-y-4">
               {selectedSurah.number !== 1 && selectedSurah.number !== 9 && (
-                <div className="rounded-2xl border border-emerald-900/10 bg-[#FBF6EA] py-5 text-center">
+                <div className="rounded-2xl border border-emerald-900/10 bg-[#FBF6EA] py-4 text-center">
                   <p className="font-arabic text-3xl text-emerald-950 leading-[2.6]" lang="ar">
-                    بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ
+                    {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
                   </p>
                 </div>
               )}
 
-              <div
-                className={`grid gap-4 ${
-                  isLandscapeSpread ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
-                }`}
-              >
+              <div className={`grid gap-4 ${isWideMode ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 {ayahs.map((ayah) => {
                   const isMarked =
                     lastRead?.surahNumber === selectedSurah.number &&
@@ -1017,21 +1137,24 @@ export const QuranReaderPanel: React.FC = () => {
                       </div>
 
                       <p
+                        dir="rtl"
                         className={`mt-6 py-1 font-arabic text-right text-emerald-950 ${ayahCardArabicClass}`}
                         lang="ar"
                       >
-                        {ayah.teksArab} ﴿{toArabicDigits(ayah.nomorAyat)}﴾
+                        {toQuranicSukun(ayah.teksArab)} ﴿{toArabicDigits(ayah.nomorAyat)}﴾
                       </p>
 
-                      {ayah.teksLatin && (
+                      {showLatin && ayah.teksLatin && (
                         <p className="mt-5 text-sm font-medium text-amber-800 leading-relaxed">
                           {ayah.teksLatin}
                         </p>
                       )}
 
-                      <p className="mt-2.5 text-sm text-emerald-950/85 leading-relaxed">
-                        {ayah.teksIndonesia}
-                      </p>
+                      {showMeaning && (
+                        <p className="mt-2.5 text-sm text-emerald-950/85 leading-relaxed">
+                          {ayah.teksIndonesia}
+                        </p>
+                      )}
                     </article>
                   );
                 })}
@@ -1054,8 +1177,8 @@ export const QuranReaderPanel: React.FC = () => {
               Al-Qur&apos;an Al-Karim
             </h2>
             <p className="mt-2 text-sm text-emerald-100/85 max-w-xl leading-relaxed">
-              Tampilan Mushaf seperti Al-Qur&apos;an cetak dengan jarak baris lapang, audio full surah,
-              serta penyimpanan offline 114 surah.
+              Tampilan Mushaf lengkap semua ayat dengan sukun Al-Qur&apos;an, pilihan bacaan Latin
+              Indonesia &amp; terjemahan, mode lanskap lebar, serta penyimpanan offline 114 surah.
             </p>
           </div>
 
@@ -1194,7 +1317,7 @@ export const QuranReaderPanel: React.FC = () => {
               </div>
 
               <span className="font-arabic text-xl text-emerald-900 shrink-0 leading-normal" lang="ar">
-                {surah.nameArabic}
+                {toQuranicSukun(surah.nameArabic)}
               </span>
             </button>
           );

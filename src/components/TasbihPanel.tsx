@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RotateCcw, Sparkles, Volume2, VolumeX, Vibrate } from 'lucide-react';
 import { TASBIH_DZIKIR_LIST, type TasbihDzikir } from '../data/tasbihData';
 import { playTasbihTick, speakArabicLesson } from '../lib/audioEngine';
+import { toQuranicSukun } from '../lib/arabicFormat';
 
 const TASBIH_STATE_KEY = 'luthfi_hijrah_tasbih_state';
 
@@ -176,7 +177,7 @@ export const TasbihPanel: React.FC = () => {
                 className="font-arabic text-3xl sm:text-4xl text-emerald-950 text-right leading-[2.8] py-1"
                 lang="ar"
               >
-                {activeDzikir.arabic}
+                {toQuranicSukun(activeDzikir.arabic)}
               </p>
               <div className="border-t border-amber-500/20 pt-3 space-y-1.5">
                 <p className="text-sm sm:text-base font-semibold text-emerald-900">
@@ -379,7 +380,7 @@ export const TasbihPanel: React.FC = () => {
                   </span>
                 </div>
                 <p className="font-arabic text-xl text-emerald-950 text-right leading-[2.7] py-1" lang="ar">
-                  {item.arabic}
+                  {toQuranicSukun(item.arabic)}
                 </p>
                 <p className="text-xs text-emerald-900/75 line-clamp-2">{item.latin}</p>
               </button>

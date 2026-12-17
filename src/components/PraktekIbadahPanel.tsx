@@ -9,6 +9,7 @@ import {
   type PracticeStep,
 } from '../data/ibadahPracticeData';
 import { speakArabicLesson } from '../lib/audioEngine';
+import { toQuranicSukun } from '../lib/arabicFormat';
 
 type PracticeTab = 'wudhu' | 'wajib' | 'sunnah' | 'mayit';
 
@@ -93,7 +94,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                   className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.8] py-1"
                   lang="ar"
                 >
-                  {s.arabic}
+                  {toQuranicSukun(s.arabic)}
                 </p>
                 {s.latin && (
                   <p className="text-xs sm:text-sm font-semibold text-emerald-900 leading-relaxed">
@@ -227,7 +228,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                 </button>
               </div>
               <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.8] py-1" lang="ar">
-                {selectedWajib.arabic}
+                {toQuranicSukun(selectedWajib.arabic)}
               </p>
               <p className="text-sm font-semibold text-emerald-900">{selectedWajib.latin}</p>
               <p className="text-xs text-emerald-950/80">
@@ -299,7 +300,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                 </button>
               </div>
               <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.8] py-1" lang="ar">
-                {selectedSunnah.niatArabic}
+                {toQuranicSukun(selectedSunnah.niatArabic)}
               </p>
               <p className="text-sm font-semibold text-emerald-900">{selectedSunnah.niatLatin}</p>
               <p className="text-xs text-emerald-950/80">
@@ -345,7 +346,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                   </button>
                 </div>
                 <p className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.8] py-1" lang="ar">
-                  {selectedSunnah.specialDuaArabic}
+                  {toQuranicSukun(selectedSunnah.specialDuaArabic)}
                 </p>
                 <p className="text-xs sm:text-sm font-semibold text-emerald-900 leading-relaxed">
                   {selectedSunnah.specialDuaLatin}
@@ -392,7 +393,7 @@ export const PraktekIbadahPanel: React.FC = () => {
                     </button>
                   </div>
                   <p className="font-arabic text-2xl text-emerald-950 text-right leading-[2.8] py-1" lang="ar">
-                    {niat.arabic}
+                    {toQuranicSukun(niat.arabic)}
                   </p>
                   <p className="text-xs font-semibold text-emerald-900">{niat.latin}</p>
                   <p className="text-xs text-emerald-950/80">{niat.meaning}</p>

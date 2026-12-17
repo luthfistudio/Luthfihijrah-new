@@ -48,6 +48,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json,mp3}'],
+          globIgnores: ['**/data/hadith/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -58,6 +59,20 @@ export default defineConfig(() => {
                 expiration: {
                   maxEntries: 12,
                   maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/data\/hadith\/.*\.json$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'hadith-9-books-cache',
+                expiration: {
+                  maxEntries: 15,
+                  maxAgeSeconds: 60 * 60 * 24 * 180,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],

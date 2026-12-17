@@ -2,7 +2,10 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
 import type { CityOption } from '../data/cities';
-import type { ReminderSettings } from './notifications';
+import {
+  getRandomHadithNoticeSample,
+  type ReminderSettings,
+} from './notifications';
 
 const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v1';
 const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v1';
@@ -41,8 +44,8 @@ async function ensureChannelsCreated(): Promise<void> {
     });
     await LocalNotifications.createChannel({
       id: REMINDER_CHANNEL_ID,
-      name: 'Pengingat Tilawah, Mengaji & Doa',
-      description: 'Notifikasi harian baca Al-Quran Subuh & Maghrib, mengaji, dan doa pagi/sore.',
+      name: 'Pengingat Tilawah, Mengaji, Hadits & Doa',
+      description: 'Notifikasi harian baca Al-Quran, hadits acak pagi & malam, mengaji, dan doa.',
       importance: 4,
       visibility: 1,
       vibration: true,
@@ -81,7 +84,7 @@ export async function syncNativeAdzanSchedule(
     const params = CalculationMethod.Singapore();
     params.madhab = Madhab.Shafi;
 
-    // Schedule today & next 2 days of prayer times so alarms persist even offline/closed
+    // Schedule today & next 2 days of prayer times + random morning/night Hadith so alarms persist offline/closed
     for (let dayOffset = 0; dayOffset < 3; dayOffset += 1) {
       const targetDay = new Date(nowMs + dayOffset * 86400000);
       const times = new PrayerTimes(coords, targetDay, params);
@@ -109,6 +112,9 @@ export async function syncNativeAdzanSchedule(
           }
         }
       }
+
+      const morningHadith = reminders.hadithPagi ? await getRandomHadithNoticeSample() : null;
+      const nightHadith = reminders.hadithMalam ? await getRandomHadithNoticeSample() : null;
 
       const dailyReminders = [
         {
@@ -141,6 +147,26 @@ export async function syncNativeAdzanSchedule(
           title: 'Dzikir & Doa Sore',
           body: 'Jangan lewatkan dzikir dan doa petang hari ini.',
         },
+        ...(morningHadith
+          ? [
+              {
+                enabled: reminders.hadithPagi,
+                hhmm: reminders.hadithPagiTime,
+                title: `Hadits Pagi — ${morningHadith.narrator}`,
+                body: `"${morningHadith.translation.slice(0, 175)}" (${morningHadith.book})`,
+              },
+            ]
+          : []),
+        ...(nightHadith
+          ? [
+              {
+                enabled: reminders.hadithMalam,
+                hhmm: reminders.hadithMalamTime,
+                title: `Hadits Malam — ${nightHadith.narrator}`,
+                body: `"${nightHadith.translation.slice(0, 175)}" (${nightHadith.book})`,
+              },
+            ]
+          : []),
       ];
 
       for (const item of dailyReminders) {

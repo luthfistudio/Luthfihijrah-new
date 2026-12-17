@@ -43,6 +43,7 @@ import {
 import {
   DEFAULT_REMINDER_SETTINGS,
   dispatchIslamicNotification,
+  dispatchRandomHadithNotification,
   requestBrowserNotificationPermission,
   type ReminderSettings,
 } from './lib/notifications';
@@ -398,6 +399,34 @@ export default function App() {
         void dispatchIslamicNotification(item.title, item.body, eventId);
       }
     }
+
+    const hadithChecks: Array<{
+      enabled: boolean;
+      hhmm: string;
+      id: string;
+      slot: 'Pagi' | 'Malam';
+    }> = [
+      {
+        enabled: reminders.hadithPagi,
+        hhmm: reminders.hadithPagiTime,
+        id: 'hadith-pagi',
+        slot: 'Pagi',
+      },
+      {
+        enabled: reminders.hadithMalam,
+        hhmm: reminders.hadithMalamTime,
+        id: 'hadith-malam',
+        slot: 'Malam',
+      },
+    ];
+
+    for (const hCheck of hadithChecks) {
+      const eventId = `${todayKey}-${hCheck.id}`;
+      if (hCheck.enabled && hCheck.hhmm === currentHHMM && !firedEventsRef.current.has(eventId)) {
+        firedEventsRef.current.add(eventId);
+        void dispatchRandomHadithNotification(hCheck.slot, eventId);
+      }
+    }
   }, [
     activeTrack.url,
     autoAdzanEnabled,
@@ -614,7 +643,7 @@ export default function App() {
                     : 'text-emerald-900/75 hover:text-emerald-950'
                 }`}
               >
-                1.220+ Riwayat Hadits
+                38.102 Hadits (9 Kitab)
               </button>
               <button
                 type="button"

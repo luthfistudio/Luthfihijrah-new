@@ -18,6 +18,7 @@ import {
 import { ADZAN_TRACKS, CITIES, type CityOption } from '../data/cities';
 import { speakArabicLesson, type AdzanPhase } from '../lib/audioEngine';
 import { formatIndonesianFullDate, getHijriDate } from '../lib/hijriCalendar';
+import { toQuranicSukun } from '../lib/arabicFormat';
 
 interface PrayerSchedulePanelProps {
   selectedCity: CityOption;
@@ -236,7 +237,7 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
             className="font-arabic text-2xl sm:text-3xl text-emerald-950 text-right leading-[2.85] py-1"
             lang="ar"
           >
-            {activeDalil.arabic}
+            {toQuranicSukun(activeDalil.arabic)}
           </p>
           <p className="text-xs sm:text-sm font-semibold text-emerald-900">{activeDalil.latin}</p>
           <p className="text-xs sm:text-sm text-emerald-950/85 leading-relaxed">

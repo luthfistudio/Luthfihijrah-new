@@ -7,6 +7,7 @@ import {
   type TajwidRule,
 } from '../data/mengajiData';
 import { speakArabicLesson } from '../lib/audioEngine';
+import { toQuranicSukun } from '../lib/arabicFormat';
 
 type MengajiTab = 'iqra' | 'hijaiyah' | 'tajwid';
 type HarakatMode = 'asli' | 'fathah' | 'kasrah' | 'dhammah' | 'fathatain' | 'kasratain' | 'dhammatain';
@@ -46,7 +47,7 @@ export const MengajiPanel: React.FC = () => {
   };
 
   const handlePlaySound = (arabic: string, label: string) => {
-    setActiveSoundLabel(`${arabic} (${label})`);
+    setActiveSoundLabel(`${toQuranicSukun(arabic)} (${label})`);
     speakArabicLesson(arabic, label);
   };
 
@@ -247,7 +248,7 @@ export const MengajiPanel: React.FC = () => {
                     className="my-6 py-2 font-arabic text-3xl sm:text-4xl text-center text-emerald-950 leading-[2.85]"
                     lang="ar"
                   >
-                    {item.arabic}
+                    {toQuranicSukun(item.arabic)}
                   </p>
 
                   <div className="border-t border-emerald-900/10 pt-3">
@@ -326,7 +327,7 @@ export const MengajiPanel: React.FC = () => {
                       className="font-arabic text-5xl text-emerald-950 leading-[2.4] py-1"
                       lang="ar"
                     >
-                      {glyph}
+                      {toQuranicSukun(glyph)}
                     </p>
                     <p className="mt-2 text-sm font-bold text-emerald-950">
                       {item.name} · <span className="text-amber-700">{soundLabel}</span>
@@ -386,13 +387,13 @@ export const MengajiPanel: React.FC = () => {
                       </h3>
                     </div>
                     <span className="font-arabic text-xl text-emerald-900 leading-[2.3]" lang="ar">
-                      {rule.arabicTitle}
+                      {toQuranicSukun(rule.arabicTitle)}
                     </span>
                   </div>
 
                   <p className="mt-3 text-xs font-semibold text-emerald-900">
                     Huruf:{' '}
-                    <span className="font-arabic text-lg mx-1 leading-[2.4]">{rule.letters}</span>
+                    <span className="font-arabic text-lg mx-1 leading-[2.4]">{toQuranicSukun(rule.letters)}</span>
                   </p>
                   <p className="mt-2 text-sm text-emerald-900/80 leading-relaxed">
                     {rule.explanation}
@@ -405,7 +406,7 @@ export const MengajiPanel: React.FC = () => {
                       className="font-arabic text-2xl text-emerald-950 leading-[2.7] py-1"
                       lang="ar"
                     >
-                      {rule.exampleArabic}
+                      {toQuranicSukun(rule.exampleArabic)}
                     </p>
                     <p className="text-xs font-semibold text-amber-800 mt-1">
                       {rule.exampleLatin}

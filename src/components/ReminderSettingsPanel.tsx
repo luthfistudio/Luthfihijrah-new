@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bell, BellRing, CheckCircle2, Clock } from 'lucide-react';
 import {
   dispatchIslamicNotification,
+  dispatchRandomHadithNotification,
   requestBrowserNotificationPermission,
   type ReminderSettings,
 } from '../lib/notifications';
@@ -49,6 +50,19 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       sent
         ? `Notifikasi uji "${title}" berhasil dikirim.`
         : 'Suara pengingat diputar (aktifkan izin notifikasi browser untuk pop-up sistem).',
+    );
+  };
+
+  const handleTestRandomHadith = async (slot: 'Pagi' | 'Malam') => {
+    if (perm !== 'granted') {
+      const res = await requestBrowserNotificationPermission();
+      setPerm(res);
+    }
+    const { sent, title, body } = await dispatchRandomHadithNotification(slot);
+    setFeedback(
+      sent
+        ? `Terkirim: ${title} — ${body}`
+        : `Contoh Hadits ${slot}: ${title} — ${body} (aktifkan izin notifikasi browser untuk pop-up sistem).`,
     );
   };
 
@@ -213,6 +227,66 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
               >
                 <Bell className="h-3.5 w-3.5" />
                 <span>Tes</span>
+              </button>
+            </div>
+          </div>
+        ))}
+
+        {/* Random Pagi & Malam Hadith Reminders (Synced to 9 Kutubut Tis'ah Books) */}
+        {(
+          [
+            {
+              key: 'hadithPagi',
+              timeKey: 'hadithPagiTime',
+              slot: 'Pagi',
+              title: 'Notice Hadits Acak Pagi',
+              desc: 'Mengirimkan 1 riwayat hadits pilihan secara acak setiap pagi dari 9 kitab Kutubut Tis’ah.',
+            },
+            {
+              key: 'hadithMalam',
+              timeKey: 'hadithMalamTime',
+              slot: 'Malam',
+              title: 'Notice Hadits Acak Malam',
+              desc: 'Mengirimkan 1 riwayat hadits pilihan secara acak setiap malam dari 9 kitab Kutubut Tis’ah.',
+            },
+          ] as const
+        ).map((item) => (
+          <div
+            key={item.key}
+            className="rounded-2xl border border-amber-500/35 bg-[#FCF9F0] p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-emerald-950">{item.title}</h3>
+                <p className="mt-1 text-xs text-emerald-900/75 leading-relaxed">{item.desc}</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings[item.key]}
+                onChange={(e) => onChange({ ...settings, [item.key]: e.target.checked })}
+                className="mt-1 h-5 w-5 accent-emerald-800 cursor-pointer shrink-0"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 border-t border-amber-500/20 pt-3.5">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-emerald-900">
+                <Clock className="h-4 w-4 text-amber-600" />
+                <span>Jam Hadits {item.slot}:</span>
+                <input
+                  type="time"
+                  value={settings[item.timeKey]}
+                  onChange={(e) => onChange({ ...settings, [item.timeKey]: e.target.value })}
+                  className="rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1 font-mono text-xs text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => void handleTestRandomHadith(item.slot)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#044E3B] px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer whitespace-nowrap"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                <span>Tes Hadits Acak</span>
               </button>
             </div>
           </div>
