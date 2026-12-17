@@ -49,7 +49,8 @@ jobs:
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.SCHEDULE_EXACT_ALARM",
               "android.permission.ACCESS_FINE_LOCATION",
-              "android.permission.ACCESS_COARSE_LOCATION"
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.RECEIVE_BOOT_COMPLETED"
             ];
             for (const perm of perms) {
               if (!xml.includes(perm)) {
@@ -58,6 +59,7 @@ jobs:
             }
             fs.writeFileSync(p, xml);
           '
+          node scripts/inject-android-widgets.mjs
           npx cap sync android
 
       - name: Build Debug APK with Gradle

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Bell, BellRing, CheckCircle2, Clock } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Bell, BellRing, CheckCircle2, Clock, LocateFixed, Play, Volume2 } from 'lucide-react';
+import { ADZAN_TRACKS, CITIES, type CityOption } from '../data/cities';
 import {
   dispatchIslamicNotification,
   dispatchRandomHadithNotification,
@@ -11,18 +12,50 @@ interface ReminderSettingsPanelProps {
   settings: ReminderSettings;
   onChange: (next: ReminderSettings) => void;
   onTestFullAdzan?: () => void;
+  selectedCity: CityOption;
+  onSelectCity: (city: CityOption) => void;
+  onDetectGps: () => void;
+  gpsLoading: boolean;
+  selectedTrackId: string;
+  onSelectTrack: (trackId: string) => void;
+  bedukEnabled: boolean;
+  onToggleBeduk: (val: boolean) => void;
+  autoAdzanEnabled: boolean;
+  onToggleAutoAdzan: (val: boolean) => void;
+  onPlayAdzanTrack: (url: string) => void;
 }
 
 export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
   settings,
   onChange,
   onTestFullAdzan,
+  selectedCity,
+  onSelectCity,
+  onDetectGps,
+  gpsLoading,
+  selectedTrackId,
+  onSelectTrack,
+  bedukEnabled,
+  onToggleBeduk,
+  autoAdzanEnabled,
+  onToggleAutoAdzan,
+  onPlayAdzanTrack,
 }) => {
   const [perm, setPerm] = useState<NotificationPermission | 'unsupported'>(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
   });
   const [feedback, setFeedback] = useState('');
+  const [setupTab, setSetupTab] = useState<'adzan' | 'city'>('adzan');
+  const [cityQuery, setCityQuery] = useState('');
+
+  const filteredCities = useMemo(() => {
+    const q = cityQuery.trim().toLowerCase();
+    if (!q) return CITIES;
+    return CITIES.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.province.toLowerCase().includes(q),
+    );
+  }, [cityQuery]);
 
   const handleEnableNotifications = async () => {
     const res = await requestBrowserNotificationPermission();
@@ -115,11 +148,11 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-emerald-900/15 bg-[#044E3B] p-6 text-white">
         <div className="space-y-1">
           <h2 className="font-display text-3xl font-bold text-amber-100">
-            Pengingat Ibadah &amp; Notifikasi Browser
+            Pengingat Ibadah &amp; Suara Adzan
           </h2>
           <p className="text-sm text-emerald-100/80 max-w-xl">
-            Atur pengingat otomatis untuk setiap waktu Adzan, tilawah Subuh &amp; Maghrib, mengaji
-            harian, serta doa pagi dan sore.
+            Atur suara adzan MP3 &amp; alarm beduk 5 waktu, wilayah jadwal sholat, notifikasi
+            tilawah Subuh &amp; Maghrib, mengaji harian, doa pagi-sore, serta hadits acak.
           </p>
         </div>
 
@@ -142,7 +175,184 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
         </div>
       )}
 
-      {/* Adzan 5 Waktu Card */}
+      {/* Suara Adzan MP3, Alarm Beduk & Pilih Kota (pindahan dari Beranda) */}
+      <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-medium text-amber-700">
+              <Volume2 className="h-4 w-4" />
+              <span>Pengaturan Suara Adzan &amp; Wilayah</span>
+            </div>
+            <h3 className="mt-0.5 font-display text-2xl font-bold text-emerald-950">
+              {setupTab === 'adzan'
+                ? 'Suara Adzan MP3 & Alarm Beduk'
+                : 'Pilih Kota / Wilayah Jadwal Sholat'}
+            </h3>
+            <p className="text-xs text-emerald-900/70 mt-0.5">
+              {setupTab === 'adzan'
+                ? 'Aktif saat waktu sholat tiba (tersimpan offline di perangkat).'
+                : `Kota aktif: ${selectedCity.name}, ${selectedCity.province}`}
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-emerald-950/5 p-1 self-start">
+            <button
+              type="button"
+              onClick={() => setSetupTab('adzan')}
+              className={`min-h-[40px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                setupTab === 'adzan'
+                  ? 'bg-[#044E3B] text-amber-100 shadow-sm'
+                  : 'text-emerald-900/75 hover:text-emerald-950'
+              }`}
+            >
+              6 Suara Adzan
+            </button>
+            <button
+              type="button"
+              onClick={() => setSetupTab('city')}
+              className={`min-h-[40px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                setupTab === 'city'
+                  ? 'bg-[#044E3B] text-amber-100 shadow-sm'
+                  : 'text-emerald-900/75 hover:text-emerald-950'
+              }`}
+            >
+              Pilih Kota
+            </button>
+          </div>
+        </div>
+
+        {setupTab === 'adzan' ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-center justify-between rounded-xl border border-emerald-900/10 bg-emerald-50/50 p-3.5 cursor-pointer">
+                <div className="pr-3">
+                  <p className="text-xs font-semibold text-emerald-950">Adzan Otomatis 5 Waktu</p>
+                  <p className="text-[11px] text-emerald-900/70">Putar suara saat waktu sholat tiba</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={autoAdzanEnabled}
+                  onChange={(e) => onToggleAutoAdzan(e.target.checked)}
+                  className="h-5 w-5 accent-emerald-800 cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center justify-between rounded-xl border border-emerald-900/10 bg-emerald-50/50 p-3.5 cursor-pointer">
+                <div className="pr-3">
+                  <p className="text-xs font-semibold text-emerald-950">Beduk + Suara Pengantar</p>
+                  <p className="text-[11px] text-emerald-900/70">
+                    Bunyi beduk &amp; pengantar sebelum adzan
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={bedukEnabled}
+                  onChange={(e) => onToggleBeduk(e.target.checked)}
+                  className="h-5 w-5 accent-emerald-800 cursor-pointer"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {ADZAN_TRACKS.map((track, idx) => {
+                const selected = track.id === selectedTrackId;
+                return (
+                  <div
+                    key={track.id}
+                    className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                      selected
+                        ? 'border-amber-500 bg-amber-50/60'
+                        : 'border-emerald-900/10 hover:bg-emerald-50/40'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectTrack(track.id)}
+                      className="flex flex-1 items-center gap-3 text-left cursor-pointer min-w-0"
+                    >
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold ${
+                          selected
+                            ? 'bg-emerald-900 text-amber-300'
+                            : 'bg-emerald-950/5 text-emerald-900'
+                        }`}
+                      >
+                        0{idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-emerald-950 truncate">{track.name}</p>
+                        <p className="text-xs text-emerald-900/65 truncate">
+                          {track.muezzin} · {track.durationHint}
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectTrack(track.id);
+                        onPlayAdzanTrack(track.url);
+                      }}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald-900/15 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-900 hover:text-white transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>Putar</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={cityQuery}
+                onChange={(e) => setCityQuery(e.target.value)}
+                placeholder="Cari kota (misal: Jakarta, Bandung, Surabaya, Makassar)..."
+                className="flex-1 min-h-[44px] rounded-xl border border-emerald-900/15 px-3.5 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={onDetectGps}
+                disabled={gpsLoading}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#044E3B] px-4 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LocateFixed className={`h-4 w-4 ${gpsLoading ? 'animate-spin' : ''}`} />
+                <span>{gpsLoading ? 'Deteksi GPS...' : 'Deteksi Lokasi GPS'}</span>
+              </button>
+            </div>
+            <div className="max-h-64 overflow-y-auto divide-y divide-emerald-900/10 rounded-xl border border-emerald-900/10">
+              {filteredCities.map((city) => {
+                const active = city.id === selectedCity.id;
+                return (
+                  <button
+                    key={city.id}
+                    type="button"
+                    onClick={() => onSelectCity(city)}
+                    className={`flex w-full items-center justify-between px-4 py-3 text-left text-sm transition-colors cursor-pointer ${
+                      active ? 'bg-emerald-900 text-white' : 'hover:bg-emerald-50 text-emerald-950'
+                    }`}
+                  >
+                    <div>
+                      <p className="font-semibold">{city.name}</p>
+                      <p className={`text-xs ${active ? 'text-emerald-100/80' : 'text-emerald-900/60'}`}>
+                        {city.province}
+                      </p>
+                    </div>
+                    <span className={`font-mono text-xs ${active ? 'text-amber-300' : 'text-emerald-900/50'}`}>
+                      {city.timeZone.replace('Asia/', '')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Adzan 5 Waktu Notifikasi Card */}
       <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="space-y-1">
           <h3 className="text-base font-bold text-emerald-950">Notifikasi &amp; Suara Adzan (5 Waktu)</h3>
@@ -162,7 +372,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
                   true,
                 );
               }}
-              className="rounded-lg bg-[#044E3B] px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer"
+              className="min-h-[40px] rounded-lg bg-[#044E3B] px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer"
             >
               Tes Notice + Adzan (HP)
             </button>
@@ -175,7 +385,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
                 'Mari bersiap menunaikan sholat fardhu tepat waktu.',
               )
             }
-            className="rounded-lg border border-emerald-900/15 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 cursor-pointer"
+            className="min-h-[40px] rounded-lg border border-emerald-900/15 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 cursor-pointer"
           >
             Tes Notice Saja
           </button>
@@ -223,7 +433,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handleTestItem(item.title, item.sampleBody)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-900/15 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 cursor-pointer"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-900/15 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 cursor-pointer"
               >
                 <Bell className="h-3.5 w-3.5" />
                 <span>Tes</span>
@@ -283,7 +493,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handleTestRandomHadith(item.slot)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#044E3B] px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer whitespace-nowrap"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#044E3B] px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer whitespace-nowrap"
               >
                 <Bell className="h-3.5 w-3.5" />
                 <span>Tes Hadits Acak</span>

@@ -8,6 +8,7 @@ import {
   GraduationCap,
   HandHeart,
   HeartHandshake,
+  LayoutGrid,
   ScrollText,
   ShieldCheck,
   Sparkles,
@@ -21,7 +22,7 @@ import { MengajiPanel } from './components/MengajiPanel';
 import { OwnerPanel } from './components/OwnerPanel';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PraktekIbadahPanel } from './components/PraktekIbadahPanel';
-import { PrayerSchedulePanel } from './components/PrayerSchedulePanel';
+import { PrayerSchedulePanel, type BerandaSubView } from './components/PrayerSchedulePanel';
 import { QiblaCompassPanel } from './components/QiblaCompassPanel';
 import { QuranReaderPanel } from './components/QuranReaderPanel';
 import { ReminderSettingsPanel } from './components/ReminderSettingsPanel';
@@ -41,6 +42,7 @@ import {
   ensureNativeNotificationPermission,
   syncNativeAdzanSchedule,
 } from './lib/nativeAdzanScheduler';
+import { syncCityToNativeWidgets } from './lib/nativeWidgetBridge';
 import {
   DEFAULT_REMINDER_SETTINGS,
   dispatchIslamicNotification,
@@ -75,6 +77,7 @@ export default function App() {
   const { user, authReady, isOwner } = useAuth();
   const [showSplash, setShowSplash] = useState(true);
   const [section, setSection] = useState<TopSection>('sholat');
+  const [berandaView, setBerandaView] = useState<BerandaSubView>('utama');
   const [ibadahTool, setIbadahTool] = useState<IbadahSubTool>('praktek');
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
@@ -149,6 +152,11 @@ export default function App() {
   useEffect(() => {
     void syncNativeAdzanSchedule(selectedCity, reminders, autoAdzanEnabled);
   }, [autoAdzanEnabled, reminders, selectedCity]);
+
+  // Sync selected city to Android native Home Screen Widgets
+  useEffect(() => {
+    void syncCityToNativeWidgets(selectedCity);
+  }, [selectedCity]);
 
   // Guard owner-only route
   useEffect(() => {
@@ -476,13 +484,16 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F7F8F6] text-[#10211B] pb-20 md:pb-12">
-      {/* Clean 3-Zone Top Header */}
+      {/* Clean Top Header */}
       <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
-            onClick={() => setSection('sholat')}
+            onClick={() => {
+              setSection('sholat');
+              setBerandaView('utama');
+            }}
             className="font-display text-xl sm:text-2xl font-bold tracking-wide text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer"
           >
             Luthfi Hijrah
@@ -496,7 +507,10 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setSection(item.id)}
+                  onClick={() => {
+                    setSection(item.id);
+                    if (item.id === 'sholat') setBerandaView('utama');
+                  }}
                   className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'border-amber-600 text-emerald-950 font-semibold'
@@ -509,7 +523,7 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: PWA Install (visible for everyone until installed) + Owner-Only Panel + Signed-in Profile */}
+          {/* Zone 3: PWA Install + Owner-Only Panel + Signed-in Profile */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton />
             {isOwner && (
@@ -538,6 +552,40 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* Beranda-Only Topbar Utility Bar (Widget, Kalender, Pengingat Ibadah) */}
+        {section === 'sholat' && (
+          <div className="border-t border-emerald-900/10 bg-[#FAFBF9]">
+            <div className="mx-auto flex h-11 max-w-6xl items-center gap-1.5 overflow-x-auto px-4 sm:px-6">
+              {(
+                [
+                  { id: 'utama', label: 'Beranda Utama', icon: Sparkles },
+                  { id: 'widget', label: 'Widget', icon: LayoutGrid },
+                  { id: 'kalender', label: 'Kalender', icon: CalendarDays },
+                  { id: 'pengingat', label: 'Pengingat Ibadah', icon: Bell },
+                ] as const
+              ).map((sub) => {
+                const Icon = sub.icon;
+                const active = berandaView === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setBerandaView(sub.id)}
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-[#044E3B] text-amber-100 shadow-sm'
+                        : 'text-emerald-900/75 hover:bg-emerald-950/5 hover:text-emerald-950'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{sub.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Content Container */}
@@ -548,6 +596,9 @@ export default function App() {
       >
         {section === 'sholat' && (
           <PrayerSchedulePanel
+            berandaView={berandaView}
+            onSelectBerandaView={setBerandaView}
+            onNavigateTab={(tab) => setSection(tab)}
             selectedCity={selectedCity}
             onSelectCity={handleSelectCity}
             onDetectGps={handleDetectGps}
@@ -570,6 +621,8 @@ export default function App() {
             onPlayAdzanNow={handlePlayAdzanNow}
             onPlayAdzanTrack={handlePlayAdzanTrack}
             onStopAudio={handleStopAudio}
+            reminders={reminders}
+            onUpdateReminders={handleUpdateReminders}
             onOpenIbadahTool={handleOpenIbadahTool}
           />
         )}
@@ -625,6 +678,17 @@ export default function App() {
                 settings={reminders}
                 onChange={handleUpdateReminders}
                 onTestFullAdzan={handleTestFullAdzan}
+                selectedCity={selectedCity}
+                onSelectCity={handleSelectCity}
+                onDetectGps={handleDetectGps}
+                gpsLoading={gpsLoading}
+                selectedTrackId={selectedTrackId}
+                onSelectTrack={handleSelectTrack}
+                bedukEnabled={bedukEnabled}
+                onToggleBeduk={handleToggleBeduk}
+                autoAdzanEnabled={autoAdzanEnabled}
+                onToggleAutoAdzan={handleToggleAutoAdzan}
+                onPlayAdzanTrack={handlePlayAdzanTrack}
               />
             )}
           </div>
@@ -669,7 +733,10 @@ export default function App() {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setSection(tab.id)}
+              onClick={() => {
+                setSection(tab.id);
+                if (tab.id === 'sholat') setBerandaView('utama');
+              }}
               className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
                 active ? 'text-emerald-950 font-semibold' : 'text-emerald-900/60'
               }`}

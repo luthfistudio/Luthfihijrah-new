@@ -2,25 +2,35 @@ import React, { useMemo, useState } from 'react';
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
 import {
   AlertTriangle,
-  Bell,
+  ArrowRight,
   BellOff,
   BellRing,
   BookMarked,
-  CalendarDays,
+  BookOpen,
   Compass,
-  HandHeart,
+  GraduationCap,
+  HeartHandshake,
   LocateFixed,
   MapPin,
   Play,
-  Sparkles,
+  ScrollText,
   Volume2,
 } from 'lucide-react';
-import { ADZAN_TRACKS, CITIES, type CityOption } from '../data/cities';
+import { ADZAN_TRACKS, type CityOption } from '../data/cities';
+import { toQuranicSukun } from '../lib/arabicFormat';
 import { speakArabicLesson, type AdzanPhase } from '../lib/audioEngine';
 import { formatIndonesianFullDate, getHijriDate } from '../lib/hijriCalendar';
-import { toQuranicSukun } from '../lib/arabicFormat';
+import type { ReminderSettings } from '../lib/notifications';
+import { HijriCalendarPanel } from './HijriCalendarPanel';
+import { HomeWidgetsBoard } from './HomeWidgetsBoard';
+import { ReminderSettingsPanel } from './ReminderSettingsPanel';
+
+export type BerandaSubView = 'utama' | 'widget' | 'kalender' | 'pengingat';
 
 interface PrayerSchedulePanelProps {
+  berandaView: BerandaSubView;
+  onSelectBerandaView: (view: BerandaSubView) => void;
+  onNavigateTab: (tab: 'quran' | 'mengaji' | 'ibadah' | 'hadits' | 'doa') => void;
   selectedCity: CityOption;
   onSelectCity: (city: CityOption) => void;
   onDetectGps: () => void;
@@ -43,6 +53,8 @@ interface PrayerSchedulePanelProps {
   onPlayAdzanNow: () => void;
   onPlayAdzanTrack: (url: string) => void;
   onStopAudio: () => void;
+  reminders: ReminderSettings;
+  onUpdateReminders: (next: ReminderSettings) => void;
   onOpenIbadahTool?: (tool: 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat') => void;
 }
 
@@ -105,6 +117,9 @@ function formatCountdown(ms: number): string {
 }
 
 export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
+  berandaView,
+  onSelectBerandaView,
+  onNavigateTab,
   selectedCity,
   onSelectCity,
   onDetectGps,
@@ -127,11 +142,11 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
   onPlayAdzanNow,
   onPlayAdzanTrack,
   onStopAudio,
+  reminders,
+  onUpdateReminders,
   onOpenIbadahTool,
 }) => {
-  const [cityQuery, setCityQuery] = useState('');
   const [dalilIdx, setDalilIdx] = useState(0);
-  const [setupTab, setSetupTab] = useState<'adzan' | 'city'>('adzan');
 
   const activeDalil = HIDAYAH_DALIL_LIST[dalilIdx] || HIDAYAH_DALIL_LIST[0];
   const todayHijri = useMemo(() => getHijriDate(now), [now]);
@@ -176,19 +191,102 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
     };
   }, [now, selectedCity]);
 
-  const filteredCities = useMemo(() => {
-    const q = cityQuery.trim().toLowerCase();
-    if (!q) return CITIES;
-    return CITIES.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.province.toLowerCase().includes(q),
-    );
-  }, [cityQuery]);
-
   const activeTrack = ADZAN_TRACKS.find((t) => t.id === selectedTrackId) || ADZAN_TRACKS[0];
+
+  if (berandaView === 'widget') {
+    return (
+      <HomeWidgetsBoard
+        now={now}
+        selectedCity={selectedCity}
+        nextPrayerName={nextName}
+        nextPrayerTimeFormatted={formatTime(nextTime, selectedCity.timeZone)}
+        countdownText={countdownText}
+        prayers={prayers.map((p) => ({
+          key: p.key,
+          name: p.name,
+          timeFormatted: formatTime(p.time, selectedCity.timeZone),
+          isPrayer: p.isPrayer,
+        }))}
+        onDetectGps={onDetectGps}
+        gpsLoading={gpsLoading}
+        onOpenIbadahTool={onOpenIbadahTool}
+      />
+    );
+  }
+
+  if (berandaView === 'kalender') {
+    return <HijriCalendarPanel now={now} />;
+  }
+
+  if (berandaView === 'pengingat') {
+    return (
+      <ReminderSettingsPanel
+        settings={reminders}
+        onChange={onUpdateReminders}
+        onTestFullAdzan={onTestFullAdzan}
+        selectedCity={selectedCity}
+        onSelectCity={onSelectCity}
+        onDetectGps={onDetectGps}
+        gpsLoading={gpsLoading}
+        selectedTrackId={selectedTrackId}
+        onSelectTrack={onSelectTrack}
+        bedukEnabled={bedukEnabled}
+        onToggleBeduk={onToggleBeduk}
+        autoAdzanEnabled={autoAdzanEnabled}
+        onToggleAutoAdzan={onToggleAutoAdzan}
+        onPlayAdzanTrack={onPlayAdzanTrack}
+      />
+    );
+  }
+
+  const featureHighlights = [
+    {
+      title: 'Jadwal Sholat & Alarm Adzan',
+      desc: 'Hitung mundur waktu sholat akurat sesuai GPS atau kota Indonesia, dilengkapi beduk pengantar & 6 pilihan suara muadzin MP3.',
+      actionLabel: 'Atur Suara & Jadwal',
+      icon: Volume2,
+      onClick: () => onSelectBerandaView('pengingat'),
+    },
+    {
+      title: "Al-Qur'an 114 Surah & Lanskap",
+      desc: 'Mushaf lengkap dengan tanda sukun Qur’an, bacaan Latin Indonesia, terjemahan, audio per ayat, serta mode baca lanskap lebar.',
+      actionLabel: "Buka Al-Qur'an",
+      icon: BookOpen,
+      onClick: () => onNavigateTab('quran'),
+    },
+    {
+      title: 'Belajar Iqro & Tajwid',
+      desc: 'Latihan huruf Hijaiyah bersuara, tahapan jilid Iqro 1–6, serta panduan hukum bacaan tajwid untuk pemula hingga mahir.',
+      actionLabel: 'Mulai Mengaji',
+      icon: GraduationCap,
+      onClick: () => onNavigateTab('mengaji'),
+    },
+    {
+      title: "9 Kitab Hadits Kutubut Tis'ah",
+      desc: '38.102 hadits lengkap dari Shahih al-Bukhari hingga Sunan ad-Darimi beserta pencarian cepat & notice hadits acak pagi-malam.',
+      actionLabel: 'Cari Hadits',
+      icon: ScrollText,
+      onClick: () => onNavigateTab('hadits'),
+    },
+    {
+      title: '1.000+ Doa & Ibadah Harian',
+      desc: 'Kumpulan doa harian dari Al-Qur’an & Hadits, panduan tata cara wudhu dan sholat, kompas arah Kiblat, serta Tasbih Digital.',
+      actionLabel: 'Lihat Doa & Ibadah',
+      icon: HeartHandshake,
+      onClick: () => onNavigateTab('doa'),
+    },
+    {
+      title: 'Widget Harian & Kalender Hijriyah',
+      desc: 'Empat widget otomatis (Adzan, Kalender, Ayat/Hadits/Doa Harian, Kiblat) serta kalender Ummul Qura dengan penanda puasa sunnah.',
+      actionLabel: 'Buka Widget',
+      icon: Compass,
+      onClick: () => onSelectBerandaView('widget'),
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      {/* 1. Topmost Hidayah & Istiqamah Dalil Section (Compact & Readable) */}
+      {/* 1. Dalil Hidayah */}
       <section
         aria-label="Dalil Hidayah agar Tetap dalam Beragama"
         className="rounded-2xl border border-amber-500/30 bg-white p-5 space-y-3.5"
@@ -246,7 +344,7 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
         </div>
       </section>
 
-      {/* 2. Hero Schedule & Mobile Adzan Controls */}
+      {/* 2. Jadwal Sholat & Adzan Harian */}
       <div className="relative overflow-hidden rounded-3xl border border-emerald-900/15 bg-[#033A2C] text-white shadow-sm">
         <img
           src="/src/assets/images/hero_mosque_emerald_1797430664377.jpg"
@@ -444,200 +542,55 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
         })}
       </div>
 
-      {/* 4. Quick Feature Shortcuts (Simple & Easy to Understand) */}
-      {onOpenIbadahTool && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          {(
-            [
-              { id: 'praktek', label: 'Wudhu & Sholat', sub: 'Niat & tata cara', icon: HandHeart },
-              { id: 'tasbih', label: 'Tasbih Digital', sub: 'Dzikir & bacaan', icon: Sparkles },
-              { id: 'kiblat', label: 'Arah Kiblat', sub: 'Kompas Ka’bah', icon: Compass },
-              { id: 'kalender', label: 'Kalender Hijriyah', sub: 'Hijriah & Masehi', icon: CalendarDays },
-              { id: 'pengingat', label: 'Pengingat Ibadah', sub: 'Alarm & notifikasi', icon: Bell },
-            ] as const
-          ).map((item) => {
+      {/* 4. Pengenalan Aplikasi Luthfi Hijrah & Fiturnya */}
+      <section
+        aria-label="Pengenalan Aplikasi Luthfi Hijrah dan Fiturnya"
+        className="rounded-3xl border border-emerald-900/10 bg-white p-6 sm:p-8 space-y-6"
+      >
+        <div className="max-w-3xl space-y-2">
+          <p className="text-xs font-medium text-amber-700">
+            Tentang Aplikasi · Web, PWA Offline &amp; APK Android
+          </p>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-emerald-950 [text-wrap:balance]">
+            Mengenal Luthfi Hijrah &amp; Fitur Lengkapnya
+          </h2>
+          <p className="text-sm text-emerald-900/80 leading-relaxed">
+            Luthfi Hijrah dirancang sebagai pendamping ibadah harian yang bersih, ringan, dan siap
+            dipakai kapan saja—baik langsung dari browser, mode offline setelah di-install ke layar
+            utama, maupun APK Android—untuk membantu menjaga sholat tepat waktu, tilawah
+            Al-Qur&apos;an, belajar mengaji, serta mengamalkan sunnah Rasulullah SAW.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {featureHighlights.map((item) => {
             const Icon = item.icon;
             return (
               <button
-                key={item.id}
+                key={item.title}
                 type="button"
-                onClick={() => onOpenIbadahTool(item.id)}
-                className="flex items-center gap-3 rounded-2xl border border-emerald-900/10 bg-white p-3.5 text-left hover:border-amber-500/60 hover:bg-emerald-50/40 transition-colors cursor-pointer"
+                onClick={item.onClick}
+                className="group flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-[#FAFBF9] p-5 text-left hover:border-amber-500/60 hover:bg-emerald-50/45 transition-colors cursor-pointer"
               >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#044E3B] text-amber-200">
-                  <Icon className="h-5 w-5" />
+                <div className="space-y-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#044E3B] text-amber-200">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h3 className="text-base font-bold text-emerald-950">{item.title}</h3>
+                    <p className="text-xs text-emerald-900/75 leading-relaxed">{item.desc}</p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-emerald-950 truncate">{item.label}</p>
-                  <p className="text-[11px] text-emerald-900/60 truncate">{item.sub}</p>
+
+                <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 group-hover:text-emerald-950 transition-colors">
+                  <span>{item.actionLabel}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </div>
               </button>
             );
           })}
         </div>
-      )}
-
-      {/* 5. Consolidated Settings Card: 6 Suara Adzan OR Pilih Kota */}
-      <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h3 className="font-display text-2xl font-bold text-emerald-950">
-              {setupTab === 'adzan'
-                ? 'Suara Adzan MP3 & Alarm Beduk'
-                : 'Pilih Kota / Wilayah Jadwal Sholat'}
-            </h3>
-            <p className="text-xs text-emerald-900/70 mt-0.5">
-              {setupTab === 'adzan'
-                ? 'Aktif saat waktu sholat tiba (sudah tersimpan offline di perangkat).'
-                : `Kota aktif: ${selectedCity.name}, ${selectedCity.province}`}
-            </p>
-          </div>
-
-          <div className="inline-flex rounded-xl bg-emerald-950/5 p-1 self-start">
-            <button
-              type="button"
-              onClick={() => setSetupTab('adzan')}
-              className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                setupTab === 'adzan'
-                  ? 'bg-[#044E3B] text-amber-100 shadow-sm'
-                  : 'text-emerald-900/75 hover:text-emerald-950'
-              }`}
-            >
-              6 Suara Adzan
-            </button>
-            <button
-              type="button"
-              onClick={() => setSetupTab('city')}
-              className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                setupTab === 'city'
-                  ? 'bg-[#044E3B] text-amber-100 shadow-sm'
-                  : 'text-emerald-900/75 hover:text-emerald-950'
-              }`}
-            >
-              Pilih Kota
-            </button>
-          </div>
-        </div>
-
-        {setupTab === 'adzan' ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="flex items-center justify-between rounded-xl border border-emerald-900/10 bg-emerald-50/50 p-3.5 cursor-pointer">
-                <div className="pr-3">
-                  <p className="text-xs font-semibold text-emerald-950">Adzan Otomatis 5 Waktu</p>
-                  <p className="text-[11px] text-emerald-900/70">Putar suara saat waktu sholat tiba</p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={autoAdzanEnabled}
-                  onChange={(e) => onToggleAutoAdzan(e.target.checked)}
-                  className="h-5 w-5 accent-emerald-800"
-                />
-              </label>
-
-              <label className="flex items-center justify-between rounded-xl border border-emerald-900/10 bg-emerald-50/50 p-3.5 cursor-pointer">
-                <div className="pr-3">
-                  <p className="text-xs font-semibold text-emerald-950">Beduk + Suara Pengantar</p>
-                  <p className="text-[11px] text-emerald-900/70">
-                    Bunyi beduk &amp; pengantar sebelum adzan
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={bedukEnabled}
-                  onChange={(e) => onToggleBeduk(e.target.checked)}
-                  className="h-5 w-5 accent-emerald-800"
-                />
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {ADZAN_TRACKS.map((track, idx) => {
-                const selected = track.id === selectedTrackId;
-                return (
-                  <div
-                    key={track.id}
-                    className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
-                      selected
-                        ? 'border-amber-500 bg-amber-50/60'
-                        : 'border-emerald-900/10 hover:bg-emerald-50/40'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectTrack(track.id)}
-                      className="flex flex-1 items-center gap-3 text-left cursor-pointer min-w-0"
-                    >
-                      <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold ${
-                          selected
-                            ? 'bg-emerald-900 text-amber-300'
-                            : 'bg-emerald-950/5 text-emerald-900'
-                        }`}
-                      >
-                        0{idx + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-emerald-950 truncate">{track.name}</p>
-                        <p className="text-xs text-emerald-900/65 truncate">
-                          {track.muezzin} · {track.durationHint}
-                        </p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectTrack(track.id);
-                        onPlayAdzanTrack(track.url);
-                      }}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-900/15 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-900 hover:text-white transition-colors shrink-0 cursor-pointer"
-                    >
-                      <Play className="h-3.5 w-3.5" />
-                      <span>Putar</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <input
-              type="text"
-              value={cityQuery}
-              onChange={(e) => setCityQuery(e.target.value)}
-              placeholder="Cari kota (misal: Jakarta, Bandung, Surabaya, Makassar)..."
-              className="w-full min-h-[44px] rounded-xl border border-emerald-900/15 px-3.5 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
-            />
-            <div className="max-h-64 overflow-y-auto divide-y divide-emerald-900/10 rounded-xl border border-emerald-900/10">
-              {filteredCities.map((city) => {
-                const active = city.id === selectedCity.id;
-                return (
-                  <button
-                    key={city.id}
-                    type="button"
-                    onClick={() => onSelectCity(city)}
-                    className={`flex w-full items-center justify-between px-4 py-3 text-left text-sm transition-colors cursor-pointer ${
-                      active ? 'bg-emerald-900 text-white' : 'hover:bg-emerald-50 text-emerald-950'
-                    }`}
-                  >
-                    <div>
-                      <p className="font-semibold">{city.name}</p>
-                      <p className={`text-xs ${active ? 'text-emerald-100/80' : 'text-emerald-900/60'}`}>
-                        {city.province}
-                      </p>
-                    </div>
-                    <span className={`font-mono text-xs ${active ? 'text-amber-300' : 'text-emerald-900/50'}`}>
-                      {city.timeZone.replace('Asia/', '')}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
+      </section>
     </div>
   );
 };

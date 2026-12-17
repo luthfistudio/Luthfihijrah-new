@@ -44,8 +44,9 @@ npm run build
    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
    ```
-4. Sinkronkan aset web ke proyek Android:
+4. Pasang 4 Widget Layar Utama Android & sinkronkan aset web ke proyek Android:
    ```bash
+   node scripts/inject-android-widgets.mjs
    npm run cap:sync
    npm run cap:android
    ```
