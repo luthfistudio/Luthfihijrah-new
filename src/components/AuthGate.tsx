@@ -12,6 +12,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export const AuthGate: React.FC = () => {
@@ -22,6 +24,7 @@ export const AuthGate: React.FC = () => {
     registerWithUsername,
     setWhatsAppSession,
   } = useAuth();
+  const { isInstalled, resetDownloadAvailability } = usePWAInstall();
 
   const [tab, setTab] = useState<'username' | 'google' | 'whatsapp'>('username');
   const [usernameMode, setUsernameMode] = useState<'login' | 'register'>('login');
@@ -572,6 +575,18 @@ export const AuthGate: React.FC = () => {
                 <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
                 <span>Masuk untuk mengakses Al-Qur&apos;an, Iqro, Jadwal Sholat, dan Doa.</span>
               </p>
+
+              {!isNativeMobileApp() && isInstalled && (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={resetDownloadAvailability}
+                    className="text-[11px] font-semibold text-emerald-800 underline hover:text-emerald-950 cursor-pointer"
+                  >
+                    Ingin mengunduh ulang APK / pasang aplikasi? Tampilkan tombol
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

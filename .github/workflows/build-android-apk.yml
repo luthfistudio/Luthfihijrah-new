@@ -7,6 +7,9 @@ on:
       - main
       - master
 
+permissions:
+  contents: write
+
 jobs:
   build-android-apk:
     runs-on: ubuntu-latest
@@ -68,9 +71,29 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Prepare release APK file
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/Luthfi-Hijrah-Android.apk
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Luthfi-Hijrah-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: release-assets/Luthfi-Hijrah-Android.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest-apk"
+          TITLE="Luthfi Hijrah Android APK"
+          BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M UTC")
+          NOTES="Build otomatis APK Android Luthfi Hijrah ($BUILD_DATE) — mencakup 4 Widget Layar Utama & Adzan Offline."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/Luthfi-Hijrah-Android.apk --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" release-assets/Luthfi-Hijrah-Android.apk --title "$TITLE" --notes "$NOTES" --latest
+          fi

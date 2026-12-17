@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Bell, CheckCircle2, ShieldCheck, X } from 'lucide-react';
+import { Bell, CheckCircle2, Download, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
 
 interface AuthModalProps {
   open: boolean;
@@ -18,6 +20,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onOpenReminders,
 }) => {
   const { user, updateUsernameProfile, updateWhatsAppNumber, logout } = useAuth();
+  const { canDownloadApk, downloadApk, resetDownloadAvailability } = usePWAInstall();
   const [usernameInput, setUsernameInput] = useState(user?.username || '');
   const [displayNameInput, setDisplayNameInput] = useState(user?.displayName || '');
   const [linkPhone, setLinkPhone] = useState(user?.whatsappNumber || '');
@@ -192,10 +195,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   onClose();
                   onOpenReminders();
                 }}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-900/15 bg-emerald-50/70 py-2.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-100 transition-colors cursor-pointer"
+                className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-900/15 bg-emerald-50/70 py-2.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-100 transition-colors cursor-pointer"
               >
                 <Bell className="h-4 w-4 text-amber-700" />
                 <span>Pengaturan Pengingat Ibadah</span>
+              </button>
+            )}
+
+            {!isNativeMobileApp() && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  resetDownloadAvailability();
+                  if (canDownloadApk) {
+                    downloadApk();
+                    setSuccessMsg('Unduhan file APK Android dimulai.');
+                  } else {
+                    setSuccessMsg(
+                      'Tombol pasang / unduh aplikasi telah ditampilkan kembali di bilah atas.',
+                    );
+                  }
+                }}
+                className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50/60 py-2.5 text-xs font-semibold text-emerald-950 hover:bg-amber-100/70 transition-colors cursor-pointer"
+              >
+                <Download className="h-4 w-4 text-amber-700" />
+                <span>Unduh Ulang APK / Pasang Aplikasi</span>
               </button>
             )}
 

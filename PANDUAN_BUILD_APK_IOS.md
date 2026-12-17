@@ -4,13 +4,13 @@ Proyek **Luthfi Hijrah** sudah dikonfigurasi dengan **Capacitor** (`capacitor.co
 
 ---
 
-## 0. Cara Build Cara 2 Hanya Pakai HP (Tanpa Komputer)
+## 0. Cara Build & Rilis Otomatis Hanya Pakai HP (Tanpa Komputer)
 1. Push / kirim proyek ini ke akun **GitHub** Anda (bisa langsung dari fitur GitHub di AI Studio).
 2. Buka repositori Anda di browser HP (`github.com`), lalu masuk ke tab **Actions**.
 3. Pilih workflow **Build Luthfi Hijrah Android APK** (jika belum berjalan otomatis, tekan **Run workflow**).
 4. Tunggu sekitar 3–5 menit hingga muncul centang hijau.
-5. Ketuk hasil build tersebut, gulir ke bagian **Artifacts**, lalu unduh **`Luthfi-Hijrah-Android-APK`** (file `.zip` berisi `app-debug.apk`).
-6. Ekstrak file `.apk`-nya di HP, lalu unggah ke **MediaFire**!
+5. Setelah selesai, file **`Luthfi-Hijrah-Android.apk`** otomatis diterbitkan ke menu **Releases (`latest-apk`)** sekaligus tersedia di **Artifacts** (`.zip`).
+6. Buka panel **Database Owner** di aplikasi web Luthfi Hijrah, masukkan alamat repo GitHub Anda (atau tautan MediaFire), lalu klik **Simpan & Cek Rilis** agar tombol **Download APK Android** langsung aktif untuk semua pengunjung web!
 
 ---
 

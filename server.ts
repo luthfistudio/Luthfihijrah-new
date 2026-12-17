@@ -62,8 +62,30 @@ const ROOT_DIR = process.cwd();
 const DATA_DIR = path.join(ROOT_DIR, '.data');
 const WA_USERS_FILE = path.join(DATA_DIR, 'whatsapp_users.json');
 const APP_USERS_FILE = path.join(DATA_DIR, 'app_users.json');
+const APP_CONFIG_FILE = path.join(DATA_DIR, 'app_config.json');
 const SESSION_COOKIE_NAME = 'luthfi_session';
 const RUNTIME_SESSION_FALLBACK = crypto.randomBytes(32).toString('hex');
+
+interface AppReleaseConfig {
+  githubRepo: string;
+  customApkUrl: string;
+  updatedAt: string;
+}
+
+interface ApkReleaseStatus {
+  configured: boolean;
+  available: boolean;
+  mode?: 'github' | 'custom';
+  repo?: string;
+  downloadUrl?: string;
+  releaseUrl?: string;
+  actionsUrl?: string;
+  releasesUrl?: string;
+  fileName?: string;
+  sizeBytes?: number;
+  updatedAt?: string;
+  reason?: 'not_configured' | 'release_not_found' | 'github_error';
+}
 
 const configPath = path.join(ROOT_DIR, 'firebase-applet-config.json');
 const firebaseConfig: FirebaseAppletConfig = fs.existsSync(configPath)
@@ -74,6 +96,7 @@ const SESSION_SECRET = process.env.SESSION_SECRET || RUNTIME_SESSION_FALLBACK;
 
 const otpStore = new Map<string, PendingOtp>();
 let cachedCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+let cachedApkStatus: { cacheKey: string; value: ApkReleaseStatus; expiresAt: number } | null = null;
 
 function ensureDataDir(): void {
   if (!fs.existsSync(DATA_DIR)) {
@@ -117,6 +140,188 @@ function readUsernameUsers(): UsernameUserRecord[] {
 function writeUsernameUsers(users: UsernameUserRecord[]): void {
   ensureDataDir();
   fs.writeFileSync(APP_USERS_FILE, JSON.stringify(users, null, 2), 'utf8');
+}
+
+function normalizeGitHubRepoSlug(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  let candidate = trimmed;
+  if (/^https?:\/\//i.test(candidate)) {
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.hostname !== 'github.com' && parsed.hostname !== 'www.github.com') {
+        return null;
+      }
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length < 2) return null;
+      candidate = `${segments[0]}/${segments[1]}`;
+    } catch {
+      return null;
+    }
+  }
+  candidate = candidate.replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
+function normalizeHttpUrl(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function readAppReleaseConfig(): AppReleaseConfig {
+  ensureDataDir();
+  let fileCfg: Partial<AppReleaseConfig> = {};
+  if (fs.existsSync(APP_CONFIG_FILE)) {
+    try {
+      fileCfg = JSON.parse(fs.readFileSync(APP_CONFIG_FILE, 'utf8')) as Partial<AppReleaseConfig>;
+    } catch {
+      fileCfg = {};
+    }
+  }
+  const envRepo =
+    normalizeGitHubRepoSlug(process.env.APK_GITHUB_REPO || process.env.VITE_GITHUB_REPO || '') || '';
+  const envUrl = normalizeHttpUrl(process.env.APK_DOWNLOAD_URL || '') || '';
+  return {
+    githubRepo:
+      typeof fileCfg.githubRepo === 'string' && fileCfg.githubRepo
+        ? fileCfg.githubRepo
+        : envRepo,
+    customApkUrl:
+      typeof fileCfg.customApkUrl === 'string' && fileCfg.customApkUrl
+        ? fileCfg.customApkUrl
+        : envUrl,
+    updatedAt: typeof fileCfg.updatedAt === 'string' ? fileCfg.updatedAt : '',
+  };
+}
+
+function writeAppReleaseConfig(cfg: AppReleaseConfig): void {
+  ensureDataDir();
+  fs.writeFileSync(APP_CONFIG_FILE, JSON.stringify(cfg, null, 2), 'utf8');
+  cachedApkStatus = null;
+}
+
+async function resolveApkReleaseStatus(forceRefresh = false): Promise<ApkReleaseStatus> {
+  const cfg = readAppReleaseConfig();
+  if (cfg.customApkUrl) {
+    return {
+      configured: true,
+      available: true,
+      mode: 'custom',
+      repo: cfg.githubRepo || undefined,
+      downloadUrl: cfg.customApkUrl,
+      fileName: 'Luthfi-Hijrah-Android.apk',
+      updatedAt: cfg.updatedAt || undefined,
+    };
+  }
+
+  if (!cfg.githubRepo) {
+    return {
+      configured: false,
+      available: false,
+      reason: 'not_configured',
+    };
+  }
+
+  const cacheKey = cfg.githubRepo;
+  if (
+    !forceRefresh &&
+    cachedApkStatus &&
+    cachedApkStatus.cacheKey === cacheKey &&
+    cachedApkStatus.expiresAt > Date.now()
+  ) {
+    return cachedApkStatus.value;
+  }
+
+  const ghHeaders = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'Luthfi-Hijrah-App',
+  };
+
+  interface GitHubReleaseResponse {
+    html_url?: string;
+    published_at?: string;
+    assets?: Array<{
+      name?: string;
+      size?: number;
+      updated_at?: string;
+      browser_download_url?: string;
+    }>;
+  }
+
+  const endpoints = [
+    `https://api.github.com/repos/${cfg.githubRepo}/releases/tags/latest-apk`,
+    `https://api.github.com/repos/${cfg.githubRepo}/releases/latest`,
+  ];
+
+  let result: ApkReleaseStatus = {
+    configured: true,
+    available: false,
+    mode: 'github',
+    repo: cfg.githubRepo,
+    reason: 'release_not_found',
+    actionsUrl: `https://github.com/${cfg.githubRepo}/actions`,
+    releasesUrl: `https://github.com/${cfg.githubRepo}/releases`,
+  };
+
+  try {
+    for (const endpoint of endpoints) {
+      const resp = await fetch(endpoint, { headers: ghHeaders });
+      if (resp.status === 404) {
+        continue;
+      }
+      if (!resp.ok) {
+        result = {
+          ...result,
+          reason: 'github_error',
+        };
+        break;
+      }
+      const data = (await resp.json()) as GitHubReleaseResponse;
+      const apkAsset = (data.assets || []).find(
+        (asset) => typeof asset.name === 'string' && asset.name.toLowerCase().endsWith('.apk') && asset.browser_download_url,
+      );
+      if (apkAsset && apkAsset.browser_download_url) {
+        result = {
+          configured: true,
+          available: true,
+          mode: 'github',
+          repo: cfg.githubRepo,
+          downloadUrl: apkAsset.browser_download_url,
+          releaseUrl: data.html_url || `https://github.com/${cfg.githubRepo}/releases`,
+          actionsUrl: `https://github.com/${cfg.githubRepo}/actions`,
+          releasesUrl: `https://github.com/${cfg.githubRepo}/releases`,
+          fileName: apkAsset.name || 'Luthfi-Hijrah-Android.apk',
+          sizeBytes: typeof apkAsset.size === 'number' ? apkAsset.size : undefined,
+          updatedAt: apkAsset.updated_at || data.published_at || undefined,
+        };
+        break;
+      }
+    }
+  } catch {
+    result = {
+      ...result,
+      reason: 'github_error',
+    };
+  }
+
+  cachedApkStatus = {
+    cacheKey,
+    value: result,
+    expiresAt: Date.now() + (result.available ? 60_000 : 15_000),
+  };
+  return result;
 }
 
 function sanitizeUsernameUser(u: UsernameUserRecord) {
@@ -1025,37 +1230,113 @@ async function startServer(): Promise<void> {
     res.json({ user: updated });
   });
 
+  async function verifyOwnerAccess(req: Request): Promise<boolean> {
+    const session = extractVerifiedSession(req);
+    if (session && session.method === 'username' && session.sub === OWNER_USERNAME) {
+      const ownerRecord = readUsernameUsers().find((u) => u.uid === session.uid);
+      if (ownerRecord && ownerRecord.username === OWNER_USERNAME && ownerRecord.role === 'owner') {
+        return true;
+      }
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    if (!idToken) {
+      return false;
+    }
+    const decoded = await verifyFirebaseIdToken(idToken);
+    return decoded.email === OWNER_EMAIL && decoded.email_verified === true;
+  }
+
+  // Public Android APK Release status for web download button
+  app.get('/api/app/apk-release', async (req: Request, res: Response) => {
+    try {
+      const refresh = req.query.refresh === '1';
+      const status = await resolveApkReleaseStatus(refresh);
+      res.json(status);
+    } catch {
+      res.json({ configured: false, available: false, reason: 'github_error' });
+    }
+  });
+
+  // Owner-only APK Release / GitHub repository configuration
+  app.get('/api/owner/apk-config', async (req: Request, res: Response) => {
+    try {
+      const authorized = await verifyOwnerAccess(req);
+      if (!authorized) {
+        res.status(403).json({ error: 'Akses khusus Owner Luthfi Hijrah.' });
+        return;
+      }
+      const config = readAppReleaseConfig();
+      const status = await resolveApkReleaseStatus(true);
+      res.json({ config, status });
+    } catch (err) {
+      res.status(403).json({
+        error: err instanceof Error ? err.message : 'Verifikasi owner gagal',
+      });
+    }
+  });
+
+  app.put('/api/owner/apk-config', async (req: Request, res: Response) => {
+    try {
+      if (!isTrustedCsrfRequest(req)) {
+        res.status(403).json({ error: 'Permintaan tidak diizinkan.' });
+        return;
+      }
+      const authorized = await verifyOwnerAccess(req);
+      if (!authorized) {
+        res.status(403).json({ error: 'Akses khusus Owner Luthfi Hijrah.' });
+        return;
+      }
+
+      const body = (req.body || {}) as { githubRepo?: string; customApkUrl?: string };
+      const rawRepo = String(body.githubRepo || '').trim();
+      const rawCustomUrl = String(body.customApkUrl || '').trim();
+
+      let normalizedRepo = '';
+      if (rawRepo) {
+        const parsedRepo = normalizeGitHubRepoSlug(rawRepo);
+        if (!parsedRepo) {
+          res.status(400).json({
+            error: 'Format repositori GitHub tidak valid. Contoh: username/luthfi-hijrah atau https://github.com/username/luthfi-hijrah',
+          });
+          return;
+        }
+        normalizedRepo = parsedRepo;
+      }
+
+      let normalizedCustomUrl = '';
+      if (rawCustomUrl) {
+        const parsedUrl = normalizeHttpUrl(rawCustomUrl);
+        if (!parsedUrl) {
+          res.status(400).json({
+            error: 'Format URL APK langsung tidak valid. Awali dengan https://',
+          });
+          return;
+        }
+        normalizedCustomUrl = parsedUrl;
+      }
+
+      const nextConfig: AppReleaseConfig = {
+        githubRepo: normalizedRepo,
+        customApkUrl: normalizedCustomUrl,
+        updatedAt: new Date().toISOString(),
+      };
+      writeAppReleaseConfig(nextConfig);
+      const status = await resolveApkReleaseStatus(true);
+      res.json({ ok: true, config: nextConfig, status });
+    } catch (err) {
+      res.status(403).json({
+        error: err instanceof Error ? err.message : 'Gagal menyimpan pengaturan APK',
+      });
+    }
+  });
+
   app.get('/api/owner/whatsapp-users', async (req: Request, res: Response) => {
     try {
-      let authorizedOwner = false;
-
-      // 1. Check signed server session cookie for Owner username TOUWENGS
-      const session = extractVerifiedSession(req);
-      if (session && session.method === 'username' && session.sub === OWNER_USERNAME) {
-        const ownerRecord = readUsernameUsers().find((u) => u.uid === session.uid);
-        if (ownerRecord && ownerRecord.username === OWNER_USERNAME && ownerRecord.role === 'owner') {
-          authorizedOwner = true;
-        }
-      }
-
-      // 2. Or check verified Firebase ID token for OWNER_EMAIL
+      const authorizedOwner = await verifyOwnerAccess(req);
       if (!authorizedOwner) {
-        const authHeader = req.headers.authorization || '';
-        const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-        if (!idToken) {
-          res.status(401).json({ error: 'Akses khusus Owner Luthfi Hijrah.' });
-          return;
-        }
-        const decoded = await verifyFirebaseIdToken(idToken);
-        if (decoded.email !== OWNER_EMAIL || decoded.email_verified !== true) {
-          res.status(403).json({ error: 'Akses ditolak. Khusus Owner Luthfi Hijrah.' });
-          return;
-        }
-        authorizedOwner = true;
-      }
-
-      if (!authorizedOwner) {
-        res.status(403).json({ error: 'Akses ditolak.' });
+        res.status(403).json({ error: 'Akses ditolak. Khusus Owner Luthfi Hijrah.' });
         return;
       }
 

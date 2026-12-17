@@ -5,21 +5,36 @@ import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 export const PWAInstallButton: React.FC<{ variant?: 'header' | 'banner' }> = ({
   variant = 'header',
 }) => {
-  const { isInstallable, isInstalled, isIOS, install, markInstalled } = usePWAInstall();
+  const {
+    isInstallable,
+    isInstalled,
+    isIOS,
+    canDownloadApk,
+    install,
+    downloadApk,
+    markInstalled,
+  } = usePWAInstall();
   const [showManualGuide, setShowManualGuide] = useState(false);
 
-  // Immediately hide once installed or downloaded
+  // Immediately hide once APK downloaded or PWA installed
   if (isInstalled) {
     return null;
   }
 
   const handleClickInstall = async () => {
+    if (canDownloadApk) {
+      const started = downloadApk();
+      if (started) return;
+    }
     if (isInstallable) {
       const accepted = await install();
       if (accepted) return;
     }
     setShowManualGuide(true);
   };
+
+  const compactLabel = canDownloadApk ? 'APK' : 'Install';
+  const fullLabel = canDownloadApk ? 'Download APK Android' : 'Install Aplikasi';
 
   return (
     <>
@@ -33,8 +48,8 @@ export const PWAInstallButton: React.FC<{ variant?: 'header' | 'banner' }> = ({
         }
       >
         {isIOS ? <Smartphone className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
-        <span className="sm:hidden">Install</span>
-        <span className="hidden sm:inline">Install Aplikasi</span>
+        <span className="sm:hidden">{compactLabel}</span>
+        <span className="hidden sm:inline">{fullLabel}</span>
       </button>
 
       {showManualGuide && (

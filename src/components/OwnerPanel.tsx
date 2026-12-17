@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, limit, orderBy, query, Timestamp } from 'firebase/firestore';
-import { Download, RefreshCw, Search, ShieldCheck, Users } from 'lucide-react';
+import { CheckCircle2, Download, ExternalLink, RefreshCw, Search, ShieldCheck, Smartphone, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { type ApkReleaseInfo, triggerDirectApkDownload, usePWAInstall } from '../hooks/usePWAInstall';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 interface UnifiedUserRow {
@@ -38,11 +39,19 @@ function formatReadable(iso: string): string {
 
 export const OwnerPanel: React.FC = () => {
   const { isOwner, firebaseUser } = useAuth();
+  const { refreshApkRelease } = usePWAInstall();
   const [rows, setRows] = useState<UnifiedUserRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [search, setSearch] = useState('');
   const [methodFilter, setMethodFilter] = useState<'all' | 'username' | 'google' | 'whatsapp'>('all');
+
+  const [githubRepoInput, setGithubRepoInput] = useState('');
+  const [customApkUrlInput, setCustomApkUrlInput] = useState('');
+  const [apkStatus, setApkStatus] = useState<ApkReleaseInfo | null>(null);
+  const [apkSaving, setApkSaving] = useState(false);
+  const [apkMsg, setApkMsg] = useState('');
+  const [apkErr, setApkErr] = useState('');
 
   const fetchAllUsers = useCallback(async () => {
     if (!isOwner) return;
@@ -136,9 +145,84 @@ export const OwnerPanel: React.FC = () => {
     setLoading(false);
   }, [firebaseUser, isOwner]);
 
+  const fetchApkConfig = useCallback(async () => {
+    if (!isOwner) return;
+    try {
+      const headers: Record<string, string> = {};
+      if (firebaseUser) {
+        headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
+      }
+      const resp = await fetch('/api/owner/apk-config', {
+        credentials: 'include',
+        headers,
+      });
+      if (!resp.ok) return;
+      const data = (await resp.json()) as {
+        config?: { githubRepo?: string; customApkUrl?: string };
+        status?: ApkReleaseInfo;
+      };
+      if (data.config) {
+        setGithubRepoInput(data.config.githubRepo || '');
+        setCustomApkUrlInput(data.config.customApkUrl || '');
+      }
+      if (data.status) {
+        setApkStatus(data.status);
+      }
+    } catch {
+      // ignore initial fetch failure
+    }
+  }, [firebaseUser, isOwner]);
+
+  const handleSaveApkConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setApkSaving(true);
+    setApkMsg('');
+    setApkErr('');
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'LuthfiHijrahApp',
+      };
+      if (firebaseUser) {
+        headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
+      }
+      const resp = await fetch('/api/owner/apk-config', {
+        method: 'PUT',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          githubRepo: githubRepoInput.trim(),
+          customApkUrl: customApkUrlInput.trim(),
+        }),
+      });
+      const data = (await resp.json()) as {
+        error?: string;
+        status?: ApkReleaseInfo;
+      };
+      if (!resp.ok) {
+        setApkErr(data.error || 'Gagal menyimpan pengaturan rilis APK.');
+        return;
+      }
+      if (data.status) {
+        setApkStatus(data.status);
+      }
+      await refreshApkRelease();
+      setApkMsg(
+        data.status?.available
+          ? 'Pengaturan tersimpan dan file APK Android siap diunduh dari halaman web.'
+          : 'Pengaturan tersimpan. Pastikan build GitHub Actions terbaru sudah selesai agar file APK terbit di Releases.',
+      );
+    } catch {
+      setApkErr('Tidak dapat terhubung ke server untuk menyimpan pengaturan APK.');
+    } finally {
+      setApkSaving(false);
+    }
+  };
+
   useEffect(() => {
     void fetchAllUsers();
-  }, [fetchAllUsers]);
+    void fetchApkConfig();
+  }, [fetchAllUsers, fetchApkConfig]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -240,6 +324,113 @@ export const OwnerPanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Android APK Release Integration Card */}
+      <form
+        onSubmit={handleSaveApkConfig}
+        className="rounded-2xl border border-emerald-900/15 bg-white p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h3 className="font-display text-xl font-bold text-emerald-950 flex items-center gap-2">
+              <Smartphone className="h-5 w-5 text-amber-700 shrink-0" />
+              <span>Distribusi APK Android (GitHub Releases / Link Langsung)</span>
+            </h3>
+            <p className="mt-1 text-xs sm:text-sm text-emerald-900/75 leading-relaxed">
+              Hubungkan repositori GitHub proyek ini agar tombol <strong>Download APK Android</strong> otomatis muncul di halaman masuk &amp; header web bagi semua pengunjung, dan hilang setelah diklik.
+            </p>
+          </div>
+          {apkStatus?.available && apkStatus.downloadUrl && (
+            <button
+              type="button"
+              onClick={() =>
+                triggerDirectApkDownload(
+                  apkStatus.downloadUrl!,
+                  apkStatus.fileName || 'Luthfi-Hijrah-Android.apk',
+                )
+              }
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-emerald-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              <span>Unduh APK Sekarang</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <label className="block text-xs font-semibold text-emerald-950 mb-1.5">
+              Repositori GitHub (contoh: username/luthfi-hijrah)
+            </label>
+            <input
+              type="text"
+              value={githubRepoInput}
+              onChange={(e) => setGithubRepoInput(e.target.value)}
+              placeholder="https://github.com/username/luthfi-hijrah"
+              className="w-full min-h-[44px] rounded-xl border border-emerald-900/20 px-3.5 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-emerald-950 mb-1.5">
+              Atau Link Langsung APK / MediaFire (Opsional)
+            </label>
+            <input
+              type="url"
+              value={customApkUrlInput}
+              onChange={(e) => setCustomApkUrlInput(e.target.value)}
+              placeholder="https://..."
+              className="w-full min-h-[44px] rounded-xl border border-emerald-900/20 px-3.5 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-emerald-900/10 pt-4">
+          <div className="text-xs text-emerald-900/75 space-y-1">
+            {apkStatus?.available ? (
+              <p className="flex items-center gap-1.5 font-medium text-emerald-800">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>
+                  APK aktif: <strong>{apkStatus.fileName || 'Luthfi-Hijrah-Android.apk'}</strong>
+                  {typeof apkStatus.sizeBytes === 'number'
+                    ? ` (${(apkStatus.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`
+                    : ''}
+                </span>
+              </p>
+            ) : apkStatus?.configured ? (
+              <p className="text-amber-800">
+                Repo <strong>{apkStatus.repo}</strong> terhubung, namun file APK belum ditemukan di GitHub Releases. Jalankan workflow build Android setelah push pembaruan ini.
+              </p>
+            ) : (
+              <p>
+                Belum terhubung ke repositori GitHub. Isi salah satu kolom di samping lalu simpan.
+              </p>
+            )}
+
+            {apkStatus?.actionsUrl && !apkStatus.available && (
+              <a
+                href={apkStatus.actionsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline"
+              >
+                <span>Buka GitHub Actions Repositori</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={apkSaving}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#044E3B] px-5 py-2.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <span>{apkSaving ? 'Menyimpan...' : 'Simpan & Cek Rilis'}</span>
+          </button>
+        </div>
+
+        {apkMsg && <p className="text-xs font-medium text-emerald-800">{apkMsg}</p>}
+        {apkErr && <p className="text-xs font-medium text-red-700">{apkErr}</p>}
+      </form>
 
       {/* Summary metrics */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
