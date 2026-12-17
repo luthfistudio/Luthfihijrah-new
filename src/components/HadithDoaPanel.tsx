@@ -9,6 +9,7 @@ import {
   Search,
   Shuffle,
   Volume2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { toQuranicSukun } from '../lib/arabicFormat';
@@ -174,6 +175,10 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
   const [books, setBooks] = useState<HadithBookMeta[]>(KUTUBUT_TISAH_BOOKS);
   const [selectedBookSlug, setSelectedBookSlug] = useState<string>('bukhari');
   const [hadiths, setHadiths] = useState<HadithEntry[]>([]);
+  const [crossBookResults, setCrossBookResults] = useState<HadithEntry[] | null>(null);
+  const [searchAllBooks, setSearchAllBooks] = useState(false);
+  const [crossSearching, setCrossSearching] = useState(false);
+
   const [duas, setDuas] = useState<DoaEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -183,6 +188,7 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [randomHadith, setRandomHadith] = useState<HadithEntry | null>(null);
+  const [randomDoa, setRandomDoa] = useState<DoaEntry | null>(null);
 
   const [cachedBookSlugs, setCachedBookSlugs] = useState<string[]>([]);
   const [downloadingBooks, setDownloadingBooks] = useState(false);
@@ -228,6 +234,9 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
     setOnlyFavorites(false);
     setPage(1);
     setRandomHadith(null);
+    setRandomDoa(null);
+    setSearchAllBooks(false);
+    setCrossBookResults(null);
   }, [mode]);
 
   const loadBookData = useCallback(
@@ -279,6 +288,7 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
     [refreshCachedStatus],
   );
 
+  // Primary data loader for active tab
   useEffect(() => {
     let cancelled = false;
     async function loadData() {
@@ -315,12 +325,70 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
     };
   }, [books, duas.length, loadBookData, mode, selectedBookSlug]);
 
+  // Cross-book search across all 9 Kutubut Tis'ah books when searchAllBooks is ON
+  useEffect(() => {
+    if (mode !== 'hadith' || !searchAllBooks) {
+      setCrossBookResults(null);
+      setCrossSearching(false);
+      return;
+    }
+
+    const q = search.trim().toLowerCase();
+    if (q.length < 2 && !onlyFavorites) {
+      setCrossBookResults(null);
+      setCrossSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    const favSet = new Set(favoriteHadithIds);
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        setCrossSearching(true);
+        const aggregated: HadithEntry[] = [];
+        for (const book of books) {
+          if (cancelled) return;
+          try {
+            const entries = await loadBookData(book);
+            for (const h of entries) {
+              if (onlyFavorites && !favSet.has(h.id)) continue;
+              if (q) {
+                const matched =
+                  String(h.number) === q ||
+                  h.narrator.toLowerCase().includes(q) ||
+                  h.translation.toLowerCase().includes(q) ||
+                  h.arabic.includes(q);
+                if (!matched) continue;
+              }
+              aggregated.push(h);
+              if (aggregated.length >= 250) break;
+            }
+            if (aggregated.length >= 250) break;
+          } catch {
+            // continue across remaining books if one fails offline
+          }
+        }
+        if (!cancelled) {
+          setCrossBookResults(aggregated);
+          setCrossSearching(false);
+        }
+      })();
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [books, favoriteHadithIds, loadBookData, mode, onlyFavorites, search, searchAllBooks]);
+
   const handleDownloadAllHadithBooks = async () => {
     if (downloadingBooks) return;
     setDownloadingBooks(true);
     setDownloadNote('Mengunduh seluruh 9 kitab Kutubut Tis’ah (38.102 hadits) untuk mode offline...');
     try {
-      const cache = typeof caches !== 'undefined' ? await caches.open(HADITH_BOOKS_CACHE_NAME) : null;
+      const cache =
+        typeof caches !== 'undefined' ? await caches.open(HADITH_BOOKS_CACHE_NAME) : null;
       let done = 0;
       for (const book of books) {
         const already = cache ? await cache.match(book.file) : null;
@@ -344,10 +412,16 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
     }
   };
 
-  const handlePickRandomHadith = () => {
-    if (hadiths.length === 0) return;
-    const picked = hadiths[Math.floor(Math.random() * hadiths.length)];
-    setRandomHadith(picked);
+  const handlePickRandom = () => {
+    if (mode === 'hadith') {
+      if (hadiths.length === 0) return;
+      const picked = hadiths[Math.floor(Math.random() * hadiths.length)];
+      setRandomHadith(picked);
+    } else {
+      if (duas.length === 0) return;
+      const picked = duas[Math.floor(Math.random() * duas.length)];
+      setRandomDoa(picked);
+    }
   };
 
   const activeBook = useMemo(
@@ -370,6 +444,9 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (mode === 'hadith') {
+      if (searchAllBooks && crossBookResults !== null) {
+        return crossBookResults;
+      }
       return hadiths.filter((h) => {
         if (onlyFavorites && !favoritesSet.has(h.id)) return false;
         if (!q) return true;
@@ -394,7 +471,17 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
         d.arabic.includes(q)
       );
     });
-  }, [category, duas, favoritesSet, hadiths, mode, onlyFavorites, search]);
+  }, [
+    category,
+    crossBookResults,
+    duas,
+    favoritesSet,
+    hadiths,
+    mode,
+    onlyFavorites,
+    search,
+    searchAllBooks,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -424,9 +511,7 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
       <article
         key={`${highlight ? 'rand-' : ''}${h.id}`}
         className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${
-          highlight
-            ? 'border-amber-500 bg-[#FCF9F0]'
-            : 'border-emerald-900/10 bg-white'
+          highlight ? 'border-amber-500 bg-[#FCF9F0]' : 'border-emerald-900/10 bg-white'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-900/10 pb-3">
@@ -486,6 +571,75 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
     );
   };
 
+  const renderDoaCard = (d: DoaEntry, highlight = false) => {
+    const isFav = favoritesSet.has(d.id);
+    const fullCopyText = `${d.title}\n\n${d.arabic}\n${d.latin ? d.latin + '\n' : ''}\n"${d.translation}"\n(${d.source})`;
+    return (
+      <article
+        key={`${highlight ? 'rand-doa-' : ''}${d.id}`}
+        className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${
+          highlight ? 'border-amber-500 bg-[#FCF9F0]' : 'border-emerald-900/10 bg-white'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-emerald-900/10 pb-3">
+          <div>
+            <h3 className="font-display text-xl font-bold text-emerald-950">{d.title}</h3>
+            <p className="text-xs text-emerald-900/65 mt-0.5">
+              {d.category} · {d.source}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => speakArabicLesson(d.arabic, d.latin)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-900/10 text-emerald-900 hover:bg-emerald-50 cursor-pointer"
+              aria-label="Dengar bacaan doa"
+            >
+              <Volume2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopy(d.id, fullCopyText)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-900/10 text-emerald-900 hover:bg-emerald-50 cursor-pointer"
+              aria-label="Salin doa"
+            >
+              {copiedId === d.id ? (
+                <Check className="h-4 w-4 text-emerald-700" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleFavoriteDoa(d.id)}
+              className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                isFav
+                  ? 'border-amber-400 bg-amber-50 text-amber-600'
+                  : 'border-emerald-900/10 text-emerald-900/60 hover:bg-emerald-50'
+              }`}
+              aria-label="Simpan doa ke favorit"
+            >
+              <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        <p
+          dir="rtl"
+          className="font-arabic text-2xl sm:text-3xl text-right text-emerald-950 leading-[2.8] py-1"
+          lang="ar"
+        >
+          {toQuranicSukun(d.arabic)}
+        </p>
+        {d.latin && (
+          <p className="text-sm font-medium text-amber-800 leading-relaxed">{d.latin}</p>
+        )}
+        <p className="text-sm text-emerald-950/85 leading-relaxed">{d.translation}</p>
+      </article>
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -504,45 +658,44 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
           <p className="mt-1 text-sm text-emerald-900/75 max-w-2xl">
             {mode === 'hadith'
               ? 'Koleksi penuh 9 kitab hadits (Bukhari, Muslim, Abu Dawud, Tirmidzi, Nasa’i, Ibnu Majah, Muwaththa’ Malik, Musnad Ahmad, & Ad-Darimi) dengan teks Arab, terjemahan Indonesia, & sinkron ke notice acak.'
-              : 'Kumpulan doa harian, doa Al-Qur’an, dzikir pagi & sore, serta doa nabawi lengkap dengan pencarian dan favorit.'}
+              : 'Kumpulan doa harian, doa Al-Qur’an, dzikir pagi & sore, serta doa nabawi lengkap dengan bacaan Arab, Latin, arti Indonesia, dan favorit.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handlePickRandom}
+            disabled={mode === 'hadith' ? hadiths.length === 0 : duas.length === 0}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-500/40 bg-[#FCF9F0] px-3.5 py-2 text-xs font-semibold text-emerald-950 hover:bg-amber-50 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Shuffle className="h-4 w-4 text-amber-700" />
+            <span>{mode === 'hadith' ? 'Hadits Acak' : 'Doa Acak'}</span>
+          </button>
+
           {mode === 'hadith' && (
-            <>
-              <button
-                type="button"
-                onClick={handlePickRandomHadith}
-                disabled={hadiths.length === 0}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-500/40 bg-[#FCF9F0] px-3.5 py-2 text-xs font-semibold text-emerald-950 hover:bg-amber-50 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Shuffle className="h-4 w-4 text-amber-700" />
-                <span>Hadits Acak</span>
-              </button>
-              <button
-                type="button"
-                disabled={downloadingBooks || cachedBookSlugs.length >= 9}
-                onClick={() => void handleDownloadAllHadithBooks()}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#044E3B] px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer disabled:opacity-75"
-              >
-                {cachedBookSlugs.length >= 9 ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 text-amber-300" />
-                    <span>9/9 Kitab Offline Siap</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="h-4 w-4" />
-                    <span>
-                      {downloadingBooks
-                        ? `Mengunduh (${cachedBookSlugs.length}/9)...`
-                        : `Simpan 9 Kitab Offline (${cachedBookSlugs.length}/9)`}
-                    </span>
-                  </>
-                )}
-              </button>
-            </>
+            <button
+              type="button"
+              disabled={downloadingBooks || cachedBookSlugs.length >= 9}
+              onClick={() => void handleDownloadAllHadithBooks()}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#044E3B] px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer disabled:opacity-75"
+            >
+              {cachedBookSlugs.length >= 9 ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4 text-amber-300" />
+                  <span>9/9 Kitab Offline Siap</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  <span>
+                    {downloadingBooks
+                      ? `Mengunduh (${cachedBookSlugs.length}/9)...`
+                      : `Simpan 9 Kitab Offline (${cachedBookSlugs.length}/9)`}
+                  </span>
+                </>
+              )}
+            </button>
           )}
 
           <button
@@ -563,6 +716,80 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
         </div>
       </div>
 
+      {/* Prominent Dedicated Search Bar for Each Tab */}
+      <div className="rounded-2xl border border-emerald-900/15 bg-white p-3.5 sm:p-4 space-y-2.5 shadow-sm">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-800" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              aria-label={mode === 'hadith' ? 'Kolom pencarian hadits' : 'Kolom pencarian doa'}
+              placeholder={
+                mode === 'hadith'
+                  ? searchAllBooks
+                    ? 'Cari kata kunci atau nomor hadits di seluruh 9 kitab...'
+                    : `Cari hadits di ${activeBook.name} (kata kunci, perawi, atau nomor)...`
+                  : 'Cari doa (judul, bacaan Latin, Arab, arti, atau riwayat)...'
+              }
+              className="w-full min-h-[44px] rounded-xl border border-emerald-900/15 bg-[#F9FAF8] py-2.5 pl-10 pr-10 text-sm text-emerald-950 focus:border-emerald-700 focus:bg-white focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setPage(1);
+                }}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-lg text-emerald-900/60 hover:bg-emerald-900/10 hover:text-emerald-950 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {mode === 'hadith' && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchAllBooks((v) => !v);
+                setPage(1);
+              }}
+              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                searchAllBooks
+                  ? 'border-amber-500 bg-[#044E3B] text-amber-200'
+                  : 'border-emerald-900/15 bg-[#F9FAF8] text-emerald-950 hover:bg-emerald-50'
+              }`}
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>{searchAllBooks ? 'Mencari di Semua 9 Kitab' : 'Cari Semua 9 Kitab'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900/70">
+          <span>
+            {mode === 'hadith'
+              ? crossSearching
+                ? 'Sedang mencari di seluruh 9 kitab...'
+                : searchAllBooks && search.trim().length >= 2
+                  ? `Hasil pencarian lintas 9 kitab: ${filteredItems.length.toLocaleString('id-ID')} hadits`
+                  : `${activeBook.name}: ${filteredItems.length.toLocaleString('id-ID')} hadits`
+              : `Menampilkan ${filteredItems.length.toLocaleString('id-ID')} doa`}
+          </span>
+          {mode === 'hadith' && searchAllBooks && search.trim().length < 2 && (
+            <span className="text-amber-800">
+              Ketik minimal 2 huruf/angka untuk mencari di semua 9 kitab sekaligus.
+            </span>
+          )}
+        </div>
+      </div>
+
       {mode === 'hadith' && downloadNote && (
         <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
           {downloadNote}
@@ -573,7 +800,7 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
       {mode === 'hadith' && (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {books.map((book) => {
-            const active = book.slug === activeBook.slug;
+            const active = book.slug === activeBook.slug && !(searchAllBooks && search.trim().length >= 2);
             const isCached = cachedSet.has(book.slug);
             return (
               <button
@@ -581,8 +808,8 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
                 type="button"
                 onClick={() => {
                   setSelectedBookSlug(book.slug);
+                  setSearchAllBooks(false);
                   setPage(1);
-                  setSearch('');
                   setRandomHadith(null);
                 }}
                 className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition-colors cursor-pointer ${
@@ -631,6 +858,29 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
         </div>
       )}
 
+      {/* Doa Category Selector */}
+      {mode === 'doa' && (
+        <div className="flex flex-wrap gap-1.5">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => {
+                setCategory(cat);
+                setPage(1);
+              }}
+              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                category === cat
+                  ? 'bg-[#044E3B] text-amber-200'
+                  : 'border border-emerald-900/10 bg-white text-emerald-900/80 hover:bg-emerald-50'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Random Pick Spotlight */}
       {mode === 'hadith' && randomHadith && (
         <div className="space-y-2">
@@ -648,60 +898,27 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
         </div>
       )}
 
-      {/* Search & Category Controls */}
-      <div className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 max-w-lg">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-900/45" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder={
-                mode === 'hadith'
-                  ? `Cari di ${activeBook.name} (kata kunci atau nomor hadits)...`
-                  : 'Cari judul doa, arti, atau sumber riwayat...'
-              }
-              className="w-full rounded-xl border border-emerald-900/15 bg-white py-2.5 pl-10 pr-4 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
-            />
+      {mode === 'doa' && randomDoa && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
+            <span>Pilihan Doa Acak — {randomDoa.category}</span>
+            <button
+              type="button"
+              onClick={() => setRandomDoa(null)}
+              className="text-emerald-900/70 hover:text-emerald-950 cursor-pointer"
+            >
+              Tutup
+            </button>
           </div>
-
-          <p className="text-xs font-medium text-emerald-900/65 tabular-nums">
-            {mode === 'hadith'
-              ? `${activeBook.name}: ${filteredItems.length.toLocaleString('id-ID')} hadits`
-              : `Menampilkan ${filteredItems.length.toLocaleString('id-ID')} entri`}
-          </p>
+          {renderDoaCard(randomDoa, true)}
         </div>
+      )}
 
-        {mode === 'doa' && (
-          <div className="flex flex-wrap gap-1.5">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => {
-                  setCategory(cat);
-                  setPage(1);
-                }}
-                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  category === cat
-                    ? 'bg-[#044E3B] text-amber-200'
-                    : 'border border-emerald-900/10 bg-white text-emerald-900/80 hover:bg-emerald-50'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {loading && (
+      {(loading || crossSearching) && (
         <div className="rounded-2xl border border-emerald-900/10 bg-white p-12 text-center text-sm text-emerald-900/70">
-          Memuat {mode === 'hadith' ? `${activeBook.name} (${activeBook.count.toLocaleString('id-ID')} hadits)` : '1.022 Doa Lengkap'}...
+          {crossSearching
+            ? 'Mencari hadits di seluruh 9 kitab Kutubut Tis’ah...'
+            : `Memuat ${mode === 'hadith' ? `${activeBook.name} (${activeBook.count.toLocaleString('id-ID')} hadits)` : '1.022 Doa Lengkap'}...`}
         </div>
       )}
 
@@ -711,90 +928,25 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
         </div>
       )}
 
-      {!loading && !errorMsg && visibleItems.length === 0 && (
+      {!loading && !crossSearching && !errorMsg && visibleItems.length === 0 && (
         <div className="rounded-2xl border border-emerald-900/10 bg-white p-10 text-center text-sm text-emerald-900/65">
           {onlyFavorites
-            ? `Belum ada ${mode === 'hadith' ? `hadits favorit di ${activeBook.name}` : 'doa favorit'} yang ditandai.`
+            ? `Belum ada ${mode === 'hadith' ? `hadits favorit` : 'doa favorit'} yang ditandai.`
             : `Tidak ditemukan ${mode === 'hadith' ? 'hadits' : 'doa'} yang sesuai dengan pencarian Anda.`}
         </div>
       )}
 
       {/* Results List */}
-      {!loading && !errorMsg && (
+      {!loading && !crossSearching && !errorMsg && (
         <div className="space-y-4">
           {mode === 'hadith'
             ? (visibleItems as HadithEntry[]).map((h) => renderHadithCard(h))
-            : (visibleItems as DoaEntry[]).map((d) => {
-                const isFav = favoritesSet.has(d.id);
-                const fullCopyText = `${d.title}\n\n${d.arabic}\n${d.latin ? d.latin + '\n' : ''}\n"${d.translation}"\n(${d.source})`;
-                return (
-                  <article
-                    key={d.id}
-                    className="rounded-2xl border border-emerald-900/10 bg-white p-5 sm:p-6 space-y-4"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-emerald-900/10 pb-3">
-                      <div>
-                        <h3 className="font-display text-xl font-bold text-emerald-950">{d.title}</h3>
-                        <p className="text-xs text-emerald-900/65 mt-0.5">
-                          {d.category} · {d.source}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => speakArabicLesson(d.arabic, d.latin)}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-900/10 text-emerald-900 hover:bg-emerald-50 cursor-pointer"
-                          aria-label="Dengar bacaan doa"
-                        >
-                          <Volume2 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy(d.id, fullCopyText)}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-900/10 text-emerald-900 hover:bg-emerald-50 cursor-pointer"
-                          aria-label="Salin doa"
-                        >
-                          {copiedId === d.id ? (
-                            <Check className="h-4 w-4 text-emerald-700" />
-                          ) : (
-                            <Copy className="h-4 w-4" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void toggleFavoriteDoa(d.id)}
-                          className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-                            isFav
-                              ? 'border-amber-400 bg-amber-50 text-amber-600'
-                              : 'border-emerald-900/10 text-emerald-900/60 hover:bg-emerald-50'
-                          }`}
-                          aria-label="Simpan doa ke favorit"
-                        >
-                          <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <p
-                      dir="rtl"
-                      className="font-arabic text-2xl sm:text-3xl text-right text-emerald-950 leading-[2.8] py-1"
-                      lang="ar"
-                    >
-                      {toQuranicSukun(d.arabic)}
-                    </p>
-                    {d.latin && (
-                      <p className="text-sm font-medium text-amber-800 leading-relaxed">{d.latin}</p>
-                    )}
-                    <p className="text-sm text-emerald-950/85 leading-relaxed">{d.translation}</p>
-                  </article>
-                );
-              })}
+            : (visibleItems as DoaEntry[]).map((d) => renderDoaCard(d))}
         </div>
       )}
 
       {/* Pagination */}
-      {!loading && totalPages > 1 && (
+      {!loading && !crossSearching && totalPages > 1 && (
         <div className="flex items-center justify-between rounded-2xl border border-emerald-900/10 bg-white px-5 py-3.5">
           <button
             type="button"

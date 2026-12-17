@@ -1,32 +1,83 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+const PWA_INSTALLED_STORAGE_KEY = 'luthfi_hijrah_pwa_installed';
+
+function checkAlreadyInstalled(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isNativeMobileApp()) return true;
+
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+  if (isStandalone) return true;
+
+  try {
+    return localStorage.getItem(PWA_INSTALLED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => checkAlreadyInstalled());
   const [isIOS, setIsIOS] = useState(false);
 
+  const markInstalled = useCallback(() => {
+    setIsInstalled(true);
+    setDeferredPrompt(null);
+    try {
+      localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   useEffect(() => {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
+    if (checkAlreadyInstalled()) {
+      markInstalled();
+    }
+
+    // Check installed related apps when supported by browser
+    const nav = window.navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<Array<{ id?: string; url?: string }>>;
+    };
+    if (typeof nav.getInstalledRelatedApps === 'function') {
+      void nav
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            markInstalled();
+          }
+        })
+        .catch(() => undefined);
+    }
 
     const userAgent = window.navigator.userAgent.toLowerCase();
     setIsIOS(/iphone|ipad|ipod/.test(userAgent));
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
+      // If browser explicitly offers install prompt again (e.g. user previously uninstalled), allow re-showing
       setDeferredPrompt(e as BeforeInstallPromptEvent);
+      if (!isNativeMobileApp()) {
+        setIsInstalled(false);
+        try {
+          localStorage.removeItem(PWA_INSTALLED_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+      }
     };
 
     const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
+      markInstalled();
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -36,15 +87,14 @@ export function usePWAInstall() {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
-  }, []);
+  }, [markInstalled]);
 
   const install = async (): Promise<boolean> => {
     if (!deferredPrompt) return false;
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
+      markInstalled();
       return true;
     }
     return false;
@@ -55,6 +105,7 @@ export function usePWAInstall() {
     isInstalled,
     isIOS,
     install,
+    markInstalled,
   };
 }
 

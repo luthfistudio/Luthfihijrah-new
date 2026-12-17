@@ -8,6 +8,7 @@ import {
   GraduationCap,
   HandHeart,
   HeartHandshake,
+  ScrollText,
   ShieldCheck,
   Sparkles,
   User,
@@ -48,7 +49,7 @@ import {
   type ReminderSettings,
 } from './lib/notifications';
 
-type TopSection = 'sholat' | 'quran' | 'mengaji' | 'ibadah' | 'pustaka' | 'owner';
+type TopSection = 'sholat' | 'quran' | 'mengaji' | 'ibadah' | 'hadits' | 'doa' | 'owner';
 type IbadahSubTool = 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat';
 
 const CITY_STORAGE_KEY = 'luthfi_hijrah_city';
@@ -75,7 +76,6 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [section, setSection] = useState<TopSection>('sholat');
   const [ibadahTool, setIbadahTool] = useState<IbadahSubTool>('praktek');
-  const [pustakaMode, setPustakaMode] = useState<'hadith' | 'doa'>('hadith');
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [now, setNow] = useState<Date>(() => new Date());
@@ -465,7 +465,8 @@ export default function App() {
     { id: 'quran', label: "Al-Qur'an" },
     { id: 'mengaji', label: 'Iqro & Mengaji' },
     { id: 'ibadah', label: 'Ibadah' },
-    { id: 'pustaka', label: 'Hadits & Doa' },
+    { id: 'hadits', label: 'Hadits' },
+    { id: 'doa', label: 'Doa' },
   ];
 
   const handleOpenIbadahTool = (tool: IbadahSubTool) => {
@@ -487,8 +488,8 @@ export default function App() {
             Luthfi Hijrah
           </button>
 
-          {/* Zone 2: 5 concise single-line nav links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-emerald-900/75">
+          {/* Zone 2: 6 concise single-line nav links */}
+          <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-emerald-900/75">
             {navItems.map((item) => {
               const active = section === item.id;
               return (
@@ -508,16 +509,14 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: PWA Install + Owner-Only Panel + Signed-in Profile */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:block">
-              <PWAInstallButton />
-            </div>
+          {/* Zone 3: PWA Install (visible for everyone until installed) + Owner-Only Panel + Signed-in Profile */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <PWAInstallButton />
             {isOwner && (
               <button
                 type="button"
                 onClick={() => setSection('owner')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   section === 'owner'
                     ? 'bg-amber-500 text-emerald-950'
                     : 'border border-amber-500/45 bg-amber-50 text-emerald-950 hover:bg-amber-100'
@@ -530,10 +529,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="inline-flex min-h-[38px] items-center gap-2 rounded-xl bg-[#044E3B] px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex min-h-[38px] items-center gap-1.5 sm:gap-2 rounded-xl bg-[#044E3B] px-3 sm:px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <User className="h-3.5 w-3.5" />
-              <span className="max-w-[120px] truncate">
+              <span className="max-w-[82px] sm:max-w-[120px] truncate">
                 {user.username ? `@${user.username}` : user.displayName}
               </span>
             </button>
@@ -631,36 +630,9 @@ export default function App() {
           </div>
         )}
 
-        {section === 'pustaka' && (
-          <div className="space-y-6">
-            <div className="inline-flex rounded-xl bg-emerald-950/5 p-1">
-              <button
-                type="button"
-                onClick={() => setPustakaMode('hadith')}
-                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  pustakaMode === 'hadith'
-                    ? 'bg-[#044E3B] text-amber-100 shadow-sm'
-                    : 'text-emerald-900/75 hover:text-emerald-950'
-                }`}
-              >
-                38.102 Hadits (9 Kitab)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPustakaMode('doa')}
-                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  pustakaMode === 'doa'
-                    ? 'bg-[#044E3B] text-amber-100 shadow-sm'
-                    : 'text-emerald-900/75 hover:text-emerald-950'
-                }`}
-              >
-                1.022 Doa Lengkap
-              </button>
-            </div>
+        {section === 'hadits' && <HadithDoaPanel mode="hadith" />}
 
-            <HadithDoaPanel mode={pustakaMode} />
-          </div>
-        )}
+        {section === 'doa' && <HadithDoaPanel mode="doa" />}
 
         {section === 'owner' && isOwner && <OwnerPanel />}
       </main>
@@ -674,10 +646,10 @@ export default function App() {
         </p>
       </footer>
 
-      {/* Mobile Fixed Bottom 5-Tab Thumb-Zone Navigation (hidden in compact landscape Quran mode to maximize reading area) */}
+      {/* Mobile Fixed Bottom 6-Tab Thumb-Zone Navigation (hidden in compact landscape Quran mode) */}
       <nav
         aria-label="Navigasi utama ponsel"
-        className={`fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-emerald-900/10 bg-white/95 backdrop-blur-md md:hidden ${
+        className={`fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-6 border-t border-emerald-900/10 bg-white/95 backdrop-blur-md md:hidden ${
           isCompactLandscape && section === 'quran' ? 'hidden' : ''
         }`}
       >
@@ -687,7 +659,8 @@ export default function App() {
             { id: 'quran', label: "Qur'an", icon: BookOpen },
             { id: 'mengaji', label: 'Iqro', icon: GraduationCap },
             { id: 'ibadah', label: 'Ibadah', icon: HandHeart },
-            { id: 'pustaka', label: 'Hadits/Doa', icon: HeartHandshake },
+            { id: 'hadits', label: 'Hadits', icon: ScrollText },
+            { id: 'doa', label: 'Doa', icon: HeartHandshake },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;

@@ -5,58 +5,58 @@ import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 export const PWAInstallButton: React.FC<{ variant?: 'header' | 'banner' }> = ({
   variant = 'header',
 }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const { isInstallable, isInstalled, isIOS, install, markInstalled } = usePWAInstall();
+  const [showManualGuide, setShowManualGuide] = useState(false);
 
+  // Immediately hide once installed or downloaded
   if (isInstalled) {
     return null;
   }
 
-  if (isInstallable) {
-    return (
+  const handleClickInstall = async () => {
+    if (isInstallable) {
+      const accepted = await install();
+      if (accepted) return;
+    }
+    setShowManualGuide(true);
+  };
+
+  return (
+    <>
       <button
         type="button"
-        onClick={() => void install()}
+        onClick={() => void handleClickInstall()}
         className={
           variant === 'banner'
-            ? 'inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-emerald-950 shadow-sm hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
-            : 'inline-flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-50 px-3 py-2 text-xs font-semibold text-emerald-950 hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+            ? 'inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs sm:text-sm font-semibold text-emerald-950 shadow-sm hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+            : 'inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-500/45 bg-amber-50 px-2.5 sm:px-3 py-2 text-xs font-semibold text-emerald-950 hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
         }
       >
-        <Download className="h-4 w-4" />
-        <span>Pasang Aplikasi</span>
+        {isIOS ? <Smartphone className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+        <span className="sm:hidden">Install</span>
+        <span className="hidden sm:inline">Install Aplikasi</span>
       </button>
-    );
-  }
 
-  if (isIOS) {
-    return (
-      <>
-        <button
-          type="button"
-          onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-medium text-emerald-900 hover:bg-emerald-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Smartphone className="h-3.5 w-3.5" />
-          <span>Pasang di iOS</span>
-        </button>
+      {showManualGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-emerald-950/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-amber-500/30 bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-bold text-emerald-950">
+                {isIOS
+                  ? 'Pasang Luthfi Hijrah di iPhone / iPad'
+                  : 'Pasang Aplikasi Luthfi Hijrah'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowManualGuide(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                aria-label="Tutup panduan"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-        {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-emerald-950/60 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-sm rounded-2xl border border-amber-500/30 bg-white p-6 shadow-xl">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-xl font-bold text-emerald-950">
-                  Pasang Luthfi Hijrah di iPhone / iPad
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowIOSGuide(false)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-emerald-700 hover:bg-emerald-50"
-                  aria-label="Tutup panduan"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+            {isIOS ? (
               <ol className="mt-3 space-y-2 text-sm text-emerald-900/80 list-decimal pl-4">
                 <li>
                   Ketuk tombol <strong>Bagikan (Share)</strong> pada bilah Safari.
@@ -65,24 +65,47 @@ export const PWAInstallButton: React.FC<{ variant?: 'header' | 'banner' }> = ({
                   Gulir ke bawah lalu pilih <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.
                 </li>
                 <li>
-                  Ketuk <strong>Tambah</strong> untuk membuka aplikasi layar penuh seperti aplikasi bawaan.
+                  Ketuk <strong>Tambah</strong> untuk menginstal aplikasi di layar utama.
                 </li>
               </ol>
+            ) : (
+              <ol className="mt-3 space-y-2 text-sm text-emerald-900/80 list-decimal pl-4">
+                <li>
+                  Ketuk ikon menu browser (<strong>⋮</strong> di pojok kanan atas Chrome/Android).
+                </li>
+                <li>
+                  Pilih <strong>Instal aplikasi</strong> atau <strong>Tambahkan ke layar utama</strong>.
+                </li>
+                <li>
+                  Ketuk <strong>Instal</strong> hingga ikon Luthfi Hijrah terpasang di HP Anda.
+                </li>
+              </ol>
+            )}
+
+            <div className="mt-5 flex gap-2">
               <button
                 type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full rounded-xl bg-emerald-900 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors cursor-pointer"
+                onClick={() => setShowManualGuide(false)}
+                className="flex-1 rounded-xl border border-emerald-900/15 py-2.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 transition-colors cursor-pointer"
               >
-                Mengerti
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  markInstalled();
+                  setShowManualGuide(false);
+                }}
+                className="flex-1 rounded-xl bg-[#044E3B] py-2.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer"
+              >
+                Sudah Terpasang
               </button>
             </div>
           </div>
-        )}
-      </>
-    );
-  }
-
-  return null;
+        </div>
+      )}
+    </>
+  );
 };
 
 export const OfflineIndicator: React.FC = () => {
