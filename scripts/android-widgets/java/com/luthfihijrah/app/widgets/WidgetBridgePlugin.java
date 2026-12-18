@@ -1,7 +1,12 @@
 package com.luthfihijrah.app.widgets;
 
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Build;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -41,6 +46,74 @@ public class WidgetBridgePlugin extends Plugin {
     IslamicWidgetHelper.updateAllWidgets(getContext());
     JSObject res = new JSObject();
     res.put("updated", true);
+    call.resolve(res);
+  }
+
+  @PluginMethod
+  public void getWidgetStatus(PluginCall call) {
+    Context ctx = getContext();
+    AppWidgetManager manager = AppWidgetManager.getInstance(ctx);
+    boolean canPin =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported();
+
+    int adzanCount = manager.getAppWidgetIds(new ComponentName(ctx, AdzanWidgetProvider.class)).length;
+    int calendarCount = manager.getAppWidgetIds(new ComponentName(ctx, CalendarWidgetProvider.class)).length;
+    int dailyCount = manager.getAppWidgetIds(new ComponentName(ctx, DailyVerseWidgetProvider.class)).length;
+    int qiblaCount = manager.getAppWidgetIds(new ComponentName(ctx, QiblaWidgetProvider.class)).length;
+
+    JSObject res = new JSObject();
+    res.put("supported", true);
+    res.put("canPin", canPin);
+    res.put("packageName", ctx.getPackageName());
+    res.put("adzanCount", adzanCount);
+    res.put("calendarCount", calendarCount);
+    res.put("dailyCount", dailyCount);
+    res.put("qiblaCount", qiblaCount);
+    call.resolve(res);
+  }
+
+  @PluginMethod
+  public void pinWidget(PluginCall call) {
+    String kind = call.getString("kind", "adzan");
+    Context ctx = getContext();
+    AppWidgetManager manager = AppWidgetManager.getInstance(ctx);
+
+    Class<?> providerClass;
+    int reqCode;
+    if ("calendar".equals(kind)) {
+      providerClass = CalendarWidgetProvider.class;
+      reqCode = 4502;
+    } else if ("daily".equals(kind)) {
+      providerClass = DailyVerseWidgetProvider.class;
+      reqCode = 4503;
+    } else if ("qibla".equals(kind)) {
+      providerClass = QiblaWidgetProvider.class;
+      reqCode = 4504;
+    } else {
+      providerClass = AdzanWidgetProvider.class;
+      reqCode = 4501;
+    }
+
+    JSObject res = new JSObject();
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !manager.isRequestPinAppWidgetSupported()) {
+      res.put("requested", false);
+      res.put("reason", "unsupported_launcher");
+      call.resolve(res);
+      return;
+    }
+
+    ComponentName provider = new ComponentName(ctx, providerClass);
+    Intent callbackIntent = new Intent(ctx, WidgetRefreshReceiver.class);
+    callbackIntent.setAction(IslamicWidgetHelper.ACTION_DAILY_WIDGET_UPDATE);
+    int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      flags |= PendingIntent.FLAG_IMMUTABLE;
+    }
+    PendingIntent successCallback = PendingIntent.getBroadcast(ctx, reqCode, callbackIntent, flags);
+
+    boolean requested = manager.requestPinAppWidget(provider, null, successCallback);
+    res.put("requested", requested);
+    res.put("reason", requested ? "dialog_shown" : "launcher_rejected");
     call.resolve(res);
   }
 }

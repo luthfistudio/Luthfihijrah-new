@@ -5,12 +5,15 @@ import {
   Check,
   Compass,
   Copy,
+  Download,
+  Pin,
   RefreshCw,
   ScrollText,
   Smartphone,
   Volume2,
 } from 'lucide-react';
 import type { CityOption } from '../data/cities';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import { speakArabicLesson } from '../lib/audioEngine';
 import {
@@ -24,6 +27,12 @@ import {
   getDaySpecialNotes,
   getHijriDate,
 } from '../lib/hijriCalendar';
+import {
+  getNativeWidgetStatus,
+  pinNativeAndroidWidget,
+  type NativeWidgetKind,
+  type NativeWidgetStatus,
+} from '../lib/nativeWidgetBridge';
 
 export interface WidgetPrayerEntry {
   key: string;
@@ -90,6 +99,48 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showHomescreenGuide, setShowHomescreenGuide] = useState(false);
   const [sensorHeading, setSensorHeading] = useState<number | null>(null);
+  const [widgetStatus, setWidgetStatus] = useState<NativeWidgetStatus>({
+    isNativeAndroid: false,
+    supported: false,
+    canPin: false,
+  });
+  const [pinFeedback, setPinFeedback] = useState<string>('');
+  const { apkRelease, downloadApk } = usePWAInstall();
+
+  useEffect(() => {
+    let active = true;
+    void getNativeWidgetStatus().then((status) => {
+      if (active) setWidgetStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handlePinWidget = async (kind: NativeWidgetKind, label: string) => {
+    setPinFeedback('');
+    const result = await pinNativeAndroidWidget(kind);
+    if (result.requested) {
+      setPinFeedback(
+        `Dialog pemasangan widget "${label}" dibuka oleh sistem Android. Ketuk Tambah untuk meletakkannya di layar utama.`,
+      );
+      return;
+    }
+    setShowHomescreenGuide(true);
+    if (result.reason === 'not_native_apk') {
+      setPinFeedback(
+        'Anda sedang membuka versi Web/Browser (PWA). Pasang file APK Android Luthfi Hijrah terlebih dahulu agar widget bisa ditambahkan ke layar utama HP.',
+      );
+    } else if (result.reason === 'plugin_missing') {
+      setPinFeedback(
+        'APK yang terpasang belum memuat modul widget terbaru. Unduh dan instal ulang APK terbaru dari GitHub Releases.',
+      );
+    } else {
+      setPinFeedback(
+        'Peluncur HP Anda tidak mengizinkan pemasangan otomatis. Silakan tekan lama layar utama HP → Widget → cari "Luthfi Hijrah".',
+      );
+    }
+  };
 
   // Auto-update daily inspiration when dateKey rolls over or user shuffles
   useEffect(() => {
@@ -206,23 +257,77 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
       </div>
 
       {showHomescreenGuide && (
-        <div className="rounded-2xl border border-amber-500/35 bg-[#FBF6EA] p-4 sm:p-5 text-xs text-emerald-950 space-y-2 leading-relaxed">
+        <div className="rounded-2xl border border-amber-500/35 bg-[#FBF6EA] p-4 sm:p-5 text-xs text-emerald-950 space-y-3 leading-relaxed">
           <p className="font-bold text-sm text-emerald-950">
-            Cara Menambahkan 4 Widget ke Layar Depan HP Android
+            {widgetStatus.isNativeAndroid
+              ? widgetStatus.supported
+                ? 'Pasang 4 Widget Luthfi Hijrah ke Layar Utama HP'
+                : 'Pembaruan APK Diperlukan untuk Widget Layar Utama'
+              : 'Anda Membuka Versi Web / PWA (Bukan APK Android)'}
           </p>
-          <p>
-            Aplikasi versi <strong>APK Android</strong> (build GitHub Actions) sudah menyertakan 4
-            widget asli layar depan HP yang otomatis diperbarui setiap hari dan tersinkron lokasi
-            kota Anda:
-          </p>
-          <ol className="list-decimal pl-5 space-y-1 text-emerald-900/85">
-            <li>Pastikan aplikasi terpasang lewat file <strong>APK Android</strong> Luthfi Hijrah.</li>
-            <li>Tekan lama area kosong di layar utama HP Android Anda, lalu pilih menu <strong>Widget</strong>.</li>
-            <li>Cari grup <strong>Luthfi Hijrah</strong> dan pilih widget <strong>Jadwal Adzan</strong>, <strong>Kalender Hijriyah</strong>, <strong>Ayat/Hadits/Doa Harian</strong>, atau <strong>Arah Kiblat</strong>.</li>
-          </ol>
-          <p className="text-[11px] text-emerald-900/65">
-            Catatan: Untuk penggunaan langsung melalui browser/PWA web, keempat widget aktif secara otomatis di papan Beranda ini.
-          </p>
+
+          {!widgetStatus.isNativeAndroid ? (
+            <div className="space-y-2 text-emerald-900/85">
+              <p>
+                Saat ini Anda membuka Luthfi Hijrah melalui <strong>browser / Web PWA</strong>. Pada Android, aplikasi web tidak dapat memunculkan widget di daftar widget HP — Anda perlu memasang versi <strong>APK Android</strong>.
+              </p>
+              {apkRelease?.available && apkRelease.downloadUrl ? (
+                <button
+                  type="button"
+                  onClick={() => downloadApk()}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#044E3B] px-4 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download APK Android ({apkRelease.fileName || 'Luthfi-Hijrah-Android.apk'})</span>
+                </button>
+              ) : (
+                <p className="text-emerald-900/75">
+                  Silakan bangun &amp; unduh APK Android dari GitHub Actions (atau tautkan repo GitHub di menu Database Owner), lalu instal file <strong>.apk</strong> tersebut di HP Anda.
+                </p>
+              )}
+            </div>
+          ) : !widgetStatus.supported ? (
+            <div className="space-y-2 text-emerald-900/85">
+              <p>
+                APK yang terpasang di HP Anda belum menyertakan modul widget layar utama terbaru. Unduh dan instal APK build terbaru dari GitHub Releases lalu buka kembali menu ini.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 text-emerald-900/85">
+              <p>
+                Ketuk salah satu tombol di bawah untuk memasang widget langsung ke layar utama HP, atau tekan lama layar utama HP → <strong>Widget</strong> → cari <strong>Luthfi Hijrah</strong>:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { kind: 'adzan', label: 'Pasang Widget Adzan' },
+                    { kind: 'calendar', label: 'Pasang Widget Kalender' },
+                    { kind: 'daily', label: 'Pasang Ayat/Hadits/Doa' },
+                    { kind: 'qibla', label: 'Pasang Widget Kiblat' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.kind}
+                    type="button"
+                    onClick={() => void handlePinWidget(item.kind, item.label)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#044E3B] px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer"
+                  >
+                    <Pin className="h-3.5 w-3.5" />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-emerald-900/65">
+                Catatan untuk HP OPPO/Realme/Xiaomi/Vivo: jika nama <strong>Luthfi Hijrah</strong> belum tampil di daftar widget setelah instal APK baru, tutup lalu buka ulang layar utama atau cari kata kunci <em>Adzan / Luthfi</em> di kotak pencarian widget HP.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {pinFeedback && (
+        <div className="rounded-xl border border-amber-500/35 bg-white px-4 py-3 text-xs font-medium text-emerald-950">
+          {pinFeedback}
         </div>
       )}
 
@@ -279,18 +384,28 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-2 border-t border-amber-400/15 pt-3 text-xs">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/15 pt-3 text-xs">
             <span className="text-[11px] text-emerald-100/75 truncate">
               Update otomatis sesuai koordinat
             </span>
-            <button
-              type="button"
-              onClick={onDetectGps}
-              disabled={gpsLoading}
-              className="min-h-[36px] rounded-lg border border-amber-300/35 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {gpsLoading ? 'Mencari GPS...' : 'Perbarui GPS'}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handlePinWidget('adzan', 'Jadwal Adzan')}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-amber-300/35 bg-emerald-950/60 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Pin className="h-3 w-3" />
+                <span>Pasang</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDetectGps}
+                disabled={gpsLoading}
+                className="min-h-[36px] rounded-lg border border-amber-300/35 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {gpsLoading ? 'Mencari GPS...' : 'Perbarui GPS'}
+              </button>
+            </div>
           </div>
         </article>
 
@@ -330,18 +445,28 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
             <span className="text-[11px] text-emerald-900/60">Kalender Ummul Qura</span>
-            {onOpenIbadahTool && (
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => onOpenIbadahTool('kalender')}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => void handlePinWidget('calendar', 'Kalender Hijriyah')}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <CalendarDays className="h-3.5 w-3.5" />
-                <span>Buka Kalender</span>
+                <Pin className="h-3 w-3" />
+                <span>Pasang</span>
               </button>
-            )}
+              {onOpenIbadahTool && (
+                <button
+                  type="button"
+                  onClick={() => onOpenIbadahTool('kalender')}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  <span>Buka Kalender</span>
+                </button>
+              )}
+            </div>
           </div>
         </article>
 
@@ -461,14 +586,24 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShuffleSalt((s) => s + 1)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Acak Baru</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handlePinWidget('daily', 'Ayat / Hadits / Doa Harian')}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Pin className="h-3 w-3" />
+                <span>Pasang</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShuffleSalt((s) => s + 1)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Acak Baru</span>
+              </button>
+            </div>
           </div>
         </article>
 
@@ -537,18 +672,28 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
             <span className="text-[11px] text-emerald-900/60">21.4225° LU · 39.8262° BT</span>
-            {onOpenIbadahTool && (
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => onOpenIbadahTool('kiblat')}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => void handlePinWidget('qibla', 'Arah Kiblat')}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Compass className="h-3.5 w-3.5" />
-                <span>Buka Kompas</span>
+                <Pin className="h-3 w-3" />
+                <span>Pasang</span>
               </button>
-            )}
+              {onOpenIbadahTool && (
+                <button
+                  type="button"
+                  onClick={() => onOpenIbadahTool('kiblat')}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  <span>Buka Kompas</span>
+                </button>
+              )}
+            </div>
           </div>
         </article>
       </div>
